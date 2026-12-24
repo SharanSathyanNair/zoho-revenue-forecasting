@@ -1,46 +1,34 @@
 """
-Recursive Forecast Engine
+Forecast Engine
 
-Loads the trained XGBoost model and generates
-future weekly revenue forecasts until a user-
-specified week or month.
+Refits the selected revenue model on every known week and
+forecasts future weekly revenue until a user-specified week
+or month. Also holds the recursive XGBoost forecast that the
+backtest scores as "xgboost_current".
 """
 
-import joblib
+import json
+
 import pandas as pd
 import numpy as np
 
 from pathlib import Path
 
-from prediction_interval import (
-    calculate_residuals,
-    calculate_conformal_quantile,
-    generate_horizon_scaled_interval,
-)
+from revenue_model import DEPLOYABLE, forecast_components
 
 # ==========================================================
 # Configuration
 # ==========================================================
 
-MODEL_FILE = "models/xgboost_model.pkl"
-DATA_FILE = "data/model_ready_data.csv"
+DATA_FILE = "data/weekly_business_metrics.csv"
+SELECTION_FILE = "outputs/model_selection.json"
+RANGES_FILE = "outputs/forecast_ranges.csv"
 OUTPUT_FILE = "outputs/future_forecast.csv"
 
+# Used only until backtest.py has chosen a model.
+DEFAULT_MODEL = "trend_season"
+
 TREND_WINDOW = 8
-
-# ==========================================================
-# Load Model
-# ==========================================================
-
-def load_model():
-
-    model_path = Path(MODEL_FILE)
-
-    if not model_path.exists():
-        raise FileNotFoundError("Train the XGBoost model first.")
-
-    return joblib.load(model_path)
-
 
 # ==========================================================
 # Load Dataset
@@ -51,7 +39,7 @@ def load_dataset():
     data_path = Path(DATA_FILE)
 
     if not data_path.exists():
-        raise FileNotFoundError("model_ready_data.csv not found.")
+        raise FileNotFoundError("weekly_business_metrics.csv not found.")
 
     df = pd.read_csv(
         data_path,
@@ -61,6 +49,32 @@ def load_dataset():
     df = df.sort_values("week").reset_index(drop=True)
 
     return df
+
+# ==========================================================
+# Load Backtest Results
+# ==========================================================
+
+def load_backtest():
+    """
+    Load the model choice and the measured forecast ranges.
+
+    Either is None when backtest.py has not written it. Ranges
+    belong to the chosen model, so they are not used without it.
+    """
+
+    selection_path = Path(SELECTION_FILE)
+    ranges_path = Path(RANGES_FILE)
+
+    if not selection_path.exists():
+        return None, None
+
+    with open(selection_path, "r") as f:
+        selection = json.load(f)
+
+    if not ranges_path.exists():
+        return selection, None
+
+    return selection, pd.read_csv(ranges_path)
 
 # ==========================================================
 # Weighted Moving Average
@@ -389,40 +403,31 @@ def recursive_forecast(
     return pd.DataFrame(forecasts)
 
 # ==========================================================
-# Forecast with Prediction Interval
+# Forecast Range
 # ==========================================================
 
-def forecast_with_confidence(
-    model,
-    history,
-    forecast_horizon,
-    residuals,
-):
+def add_forecast_range(forecast, ranges):
+    """
+    Add bounds measured by the backtest at each distance.
 
-    forecast = recursive_forecast(
-        model,
-        history,
-        forecast_horizon,
-    )
+    Weeks beyond the backtested distance get no bounds.
+    """
 
-    quantile = calculate_conformal_quantile(
-        residuals
-    )
+    forecast = forecast.copy()
 
-    lower, upper = generate_horizon_scaled_interval(
-        forecast["weekly_revenue"].values,
-        quantile,
-    )
+    halfwidth = np.nan
 
-    forecast["lower_bound"] = lower
-    forecast["upper_bound"] = upper
+    if ranges is not None:
+        halfwidth = (
+            pd.Series(np.arange(1, len(forecast) + 1), index=forecast.index)
+            .map(ranges.set_index("horizon")["log_halfwidth"])
+        )
 
-    forecast["confidence"] = 95.0
-
-    forecast["best_case"] = upper
-    forecast["worst_case"] = lower
+    forecast["lower_bound"] = forecast["weekly_revenue"] * np.exp(-halfwidth)
+    forecast["upper_bound"] = forecast["weekly_revenue"] * np.exp(halfwidth)
 
     return forecast
+
 # ==========================================================
 # Forecast Summary
 # ==========================================================
@@ -444,17 +449,16 @@ def print_forecast_summary(forecast):
         f"{forecast.iloc[-1]['weekly_revenue']:,.2f}"
     )
 
-    print(
-        f"Lower Bound    : "
-        f"{forecast.iloc[-1]['lower_bound']:,.2f}"
-    )
+    tested = forecast.dropna(subset=["lower_bound"])
 
-    print(
-        f"Upper Bound    : "
-        f"{forecast.iloc[-1]['upper_bound']:,.2f}"
-    )
+    if tested.empty:
+        print("Range          : none, run python backtest.py")
+    else:
+        last = tested.iloc[-1]
 
-    print("Confidence     : 95%")
+        print(f"Range Week     : {last['week'].date()}")
+        print(f"Lower Bound    : {last['lower_bound']:,.2f}")
+        print(f"Upper Bound    : {last['upper_bound']:,.2f}")
 
     print("==========================================")
 
@@ -482,9 +486,18 @@ def run_forecast(
     weeks=26,
     target_month=None,
     target_year=None,
+    save=True,
 ):
 
-    model = load_model()
+    selection, ranges = load_backtest()
+
+    model = selection["selected_model"] if selection else DEFAULT_MODEL
+
+    if model not in DEPLOYABLE:
+        raise ValueError(
+            f"The selected model '{model}' is not available in "
+            f"revenue_model.py. Available: {', '.join(DEPLOYABLE)}."
+        )
 
     history = load_dataset()
 
@@ -496,18 +509,25 @@ def run_forecast(
         target_year=target_year,
     )
 
-    residuals = np.load(
-        Path("outputs") / "residuals.npy"
+    forecast = add_forecast_range(
+        forecast_components(history, horizon, model=model),
+        ranges,
     )
 
-    forecast = forecast_with_confidence(
-        model=model,
-        history=history,
-        forecast_horizon=horizon,
-        residuals=residuals,
-    )
+    forecast = forecast[
+        [
+            "week",
+            "weekly_revenue",
+            "lower_bound",
+            "upper_bound",
+            "trend",
+            "season",
+            "correction",
+        ]
+    ]
 
-    save_forecast(forecast)
+    if save:
+        save_forecast(forecast)
 
     return forecast
 # ==========================================================

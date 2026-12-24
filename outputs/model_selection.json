@@ -1,0 +1,10 @@
+{
+    "selected_model": "prophet",
+    "best_baseline": "same_week_last_year",
+    "beats_baseline_dev": true,
+    "beats_baseline_holdout": true,
+    "holdout_coverage": 0.9505,
+    "recent_misses": 3,
+    "recent_weeks": 8,
+    "holdout_run_at": "2026-12-24T14:07:25"
+}
