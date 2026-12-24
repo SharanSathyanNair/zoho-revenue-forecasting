@@ -17,6 +17,10 @@ outputs/*.csv
 outputs/*.json
 outputs/*.npy
 outputs/*.png
+!outputs/backtest_predictions.csv
+!outputs/backtest_metrics.csv
+!outputs/forecast_ranges.csv
+!outputs/model_selection.json
 
 # Data
 data/*.csv

@@ -1,365 +1,151 @@
-# 📈 AI-Powered Revenue Forecasting using Zoho Books and XGBoost
+# Zoho Revenue Forecasting
 
-An AI-powered revenue forecasting system that predicts future weekly business revenue using historical accounting data from **Zoho Books**.
+A Streamlit dashboard that forecasts weekly business revenue, with a backtest that compares eight forecasting methods on the same weeks.
 
-The project combines business intelligence, feature engineering, machine learning, hyperparameter tuning, recursive forecasting, and an interactive Streamlit dashboard to provide accurate revenue forecasts and business insights.
+**The data is simulated.** `generate_data.py` creates the customers, invoices and payments, with a structure modelled on Zoho Books. There is no Zoho connection, and no result here describes a real business.
 
+## Dashboard
 
-# 🚀 Features
+![The Forecast tab: headline total, key weeks and an interactive 3D chart of past revenue and the forecast](docs/dashboard.png)
 
-- Weekly Revenue Forecasting up to **52 weeks (1 year)** ahead
-- Feature Engineering using business KPIs
-- XGBoost Machine Learning Model
-- Hyperparameter Optimization using RandomizedSearchCV
-- Walk-Forward Validation using TimeSeriesSplit
-- Recursive Multi-Step Forecasting
-- Conformal Prediction Intervals
-- Interactive Streamlit Dashboard
-- Forecast Download as CSV
-- KPI Dashboard
-- Business Trend Analysis
+Every chart is interactive 3D: drag to rotate, scroll to zoom and hover for exact amounts.
 
+The dashboard forecasts 1 to 52 weeks (or 1 to 12 months) ahead and lets you download the forecast as CSV. It has these views:
 
-# 📊 Project Architecture
+| View | What it shows | Assumptions |
+|---|---|---|
+| Forecast | Weekly revenue, with a range up to 26 weeks | See [Limits](#limits) |
+| Monthly and quarterly | Actual and forecast totals | A week counts in the month its Monday falls in. Quarters are calendar quarters. Incomplete periods are marked "Partial". No range is given for totals |
+| Cash from invoices | Expected cash over 12 weeks from invoices unpaid at the end of the data | Invoices of each age are paid as they were in the past. Future sales are excluded, so the amount falls away after a few weeks |
+| What if? | Forecast after losing customers or changing prices | The customers lost are average ones, the change starts in the first forecast week, and price does not affect demand |
+| Why did it change? | The change in revenue split into active customers, invoices per customer and average invoice, over 4, 8, 12 or 26 weeks | Compares with the previous period or the same weeks last year. It is arithmetic, not proof of cause |
 
-```
-                    Zoho Books
-                         │
-                         ▼
-          Business Transaction Data
-                         │
-                         ▼
-             Weekly Business Metrics
-                         │
-                         ▼
-              Feature Engineering
-                         │
-                         ▼
-          Hyperparameter Tuning
-                         │
-                         ▼
-               XGBoost Training
-                         │
-                         ▼
-             Recursive Forecasting
-                         │
-                         ▼
-             Prediction Intervals
-                         │
-                         ▼
-             Streamlit Dashboard
+## Quick start
+
+You need Git and Python. The commands below were checked with Python 3.13 on Windows; macOS and Linux have not been tested by hand.
+
+```bash
+git clone https://github.com/SharanSathyanNair/zoho-revenue-forecasting.git
+cd zoho-revenue-forecasting
+python -m venv venv
 ```
 
+Activate the environment with `venv\Scripts\activate` (Windows) or `source venv/bin/activate` (macOS, Linux), then:
 
-# 📂 Project Structure
-
-```
-zoho-revenue-forecasting/
-│
-├── app.py
-├── components.py
-├── utils.py
-│
-├── feature_engineering.py
-├── train_xgboost.py
-├── tune_xgboost.py
-├── forecast_engine.py
-├── prediction_interval.py
-│
-├── data/
-├── models/
-├── outputs/
-│
-├── requirements.txt
-└── README.md
+```bash
+pip install -r requirements.txt
+streamlit run app.py
 ```
 
+Open the address Streamlit prints (usually http://localhost:8501). No training step is needed: the data and backtest results are in the repository, and the chosen model is refitted when the dashboard makes a forecast.
 
-# 📚 Data Source
+Run all commands from the project folder, because the scripts use relative paths.
 
-The project uses **Zoho Books** as the primary data source.
+## Results
 
-Rather than training directly on raw accounting tables, the system aggregates business transactions into weekly business metrics.
+Each method was refitted at many past dates, saw only the weeks known at that date, and forecast the next 26 weeks. The figures are the mean absolute percentage error (MAPE) of a single week's forecast, averaged over 1, 4, 12 and 26 weeks ahead. Lower is better.
 
-## Zoho Books Modules Used
+| Method | Development (26 forecast dates) | Holdout (14 forecast dates) |
+|---|---:|---:|
+| **Prophet** | **5.9%** | **4.6%** |
+| Same week last year (baseline) | 6.7% | 7.7% |
+| Hybrid (trend and season, plus XGBoost correction) | 7.4% | 5.3% |
+| Trend and season (ridge regression) | 8.0% | 5.2% |
+| XGBoost (original pipeline) | 9.0% | 7.2% |
+| ARIMA | 9.5% | 8.4% |
+| Last value (baseline) | 10.1% | 9.1% |
+| 8-week mean (baseline) | 10.1% | 8.9% |
 
-- Customers
-- Invoices
-- Payments Received
-- Contacts
+Prophet was chosen because it had the lowest development error. The holdout was then run once to confirm the choice, not to change it. Prophet is not the best at every distance: on development, "same week last year" had lower error at 12 and 26 weeks; on holdout, three other models had lower error at 1 week.
 
+Per-distance figures are in [`outputs/backtest_metrics.csv`](outputs/backtest_metrics.csv), and the choice is recorded in [`outputs/model_selection.json`](outputs/model_selection.json).
 
-# 📈 Weekly Business Metrics
+## Limits
 
-The following business metrics are generated from Zoho Books transactions.
+- **The data is simulated** and has a regular yearly pattern, which suits Prophet. Real revenue may behave very differently.
+- **The holdout is not fully unseen.** Its weeks were partly looked at in an earlier benchmark.
+- **The candidate list was widened** to all the models after the development results were seen, but before the holdout was run.
+- **Forecast dates overlap**, so there is much less independent evidence than the number of forecasts suggests.
+- **The range is meant to hold 80% of outcomes, but its coverage is uneven.** Ranges measured on development held 95% of holdout forecasts overall, but only 71% (10 of 14) at one week ahead. The dashboard's ranges are then measured on more forecasts, including the holdout ones.
+- **Recent check:** 3 of the last 8 weeks fell outside the one-week range.
+- **No range past 26 weeks.** Later weeks have not been backtested.
+- **Early forecast dates have under two years of history**, so the yearly pattern is weakly identified there.
+- The XGBoost settings used in the comparison were tuned on weeks later than most forecast dates, which favours XGBoost.
 
-| Metric | Description |
-|---------|-------------|
-| Weekly Revenue | Total invoice value generated during the week |
-| Invoice Count | Number of invoices created |
-| Average Invoice | Average invoice amount |
-| Weekly Payments | Total payments received |
-| Payment Count | Number of payments received |
-| Average Payment | Average payment amount |
-| Active Customers | Unique customers active during the week |
-| New Customers | Customers added during the week |
+## Rerun the backtest
 
-These weekly metrics become the input for feature engineering.
-
-
-# ⚙ Feature Engineering
-
-The project creates **38 machine learning features** from weekly business metrics.
-
-## Revenue Features
-
-- Revenue Lag (1,2,4,8,12,26 weeks)
-- Rolling Mean
-- Rolling Standard Deviation
-- Exponential Moving Average (EMA)
-- Revenue Growth
-- Revenue Acceleration
-- Revenue Deviation
-- Revenue Volatility
-- Revenue vs Rolling Average
-
-
-## Customer Features
-
-- Active Customer Lag
-- Customer Trend
-- Revenue per Customer
-
-
-## Invoice Features
-
-- Invoice Count Lag
-- Average Invoice Lag
-- Invoice Trend
-- Invoice Growth
-
-
-## Payment Features
-
-- Payment Lag
-- Average Payment Lag
-- Payment Trend
-- Collection Rate
-- Outstanding Revenue
-
-
-## Calendar Features
-
-Seasonality is captured using cyclical encoding.
-
-- Month (Sin)
-- Month (Cos)
-- Week (Sin)
-- Week (Cos)
-
-
-# 🤖 Machine Learning Model
-
-The forecasting engine is built using **XGBoost Regressor**.
-
-## Why XGBoost?
-
-- Excellent performance on structured business data
-- Captures nonlinear business relationships
-- Handles missing values effectively
-- Built-in regularization reduces overfitting
-- Fast training and prediction
-- Highly interpretable feature importance
-
-
-# 🔍 Hyperparameter Tuning
-
-The model is optimized using:
-
-- RandomizedSearchCV
-- TimeSeriesSplit (Walk-Forward Validation)
-
-Hyperparameters optimized include:
-
-- Number of Trees
-- Learning Rate
-- Maximum Tree Depth
-- Gamma
-- Subsample
-- Column Sampling
-- Regularization
-- Minimum Child Weight
-
-The best parameter combination is automatically selected based on **lowest Mean Absolute Percentage Error (MAPE).**
-
-
-# 📅 Walk-Forward Validation
-
-Traditional random train-test splitting is not suitable for time-series forecasting.
-
-Instead, this project uses **Walk-Forward Validation**.
-
-```
-Fold 1
-
-Train ---------------- Test
-
-Fold 2
-
-Train ---------------------- Test
-
-Fold 3
-
-Train ---------------------------- Test
+```bash
+python backtest.py                  # development comparison of all eight methods
+python backtest.py --models prophet # selected methods only; saves nothing
 ```
 
-This ensures the model only learns from historical data and never sees future observations during training.
+The holdout step, `python backtest.py --final`, has been run once and refuses to run again. While that record is in `model_selection.json`, `python backtest.py` prints the development results but saves nothing.
 
----
+To forecast from the command line (26 weeks, written to `outputs/future_forecast.csv`):
 
-# 🔮 Forecasting Engine
-
-After training, the model predicts future revenue recursively.
-
-```
-Predict Week 1
-
-↓
-
-Use Week 1 Prediction
-
-↓
-
-Predict Week 2
-
-↓
-
-Predict Week 3
-
-↓
-
-...
-
-↓
-
-Predict up to 52 Weeks
+```bash
+python forecast_engine.py
 ```
 
-Each predicted value becomes part of the historical data used to forecast the next week.
+## Rerun the data and XGBoost pipeline
 
+This is optional; the dashboard does not need it. **These scripts overwrite files in `data/`, `models/` and `outputs/`**, so run them on a copy or a new branch.
 
-# 📉 Prediction Intervals
+```bash
+python generate_data.py           # simulated customers, invoices, payments
+python aggregate.py               # weekly metrics
+python feature_engineering.py     # 38 model features
+python xgboost_tuning.py          # XGBoost hyperparameter search
+python train_xgboost.py           # training, evaluation and SHAP plots
+python walk_forward_validation.py # walk-forward check of XGBoost
+python prophet_model.py           # standalone Prophet comparison
+python arima_model.py             # standalone ARIMA comparison
+```
 
-The project generates prediction intervals using **Conformal Prediction**.
+Regenerated company names may differ from the ones in the repository. Tuning replaces `models/best_xgb_params.json`, which changes the XGBoost backtest figures.
 
-Instead of providing only a single revenue estimate, the model also calculates:
+### About the original XGBoost model
 
-- Lower Bound
-- Upper Bound
-- Confidence Interval
+The project started as an XGBoost forecaster, and that pipeline is kept as a comparison. Its earlier "about 10% test error" was for forecasting **one week ahead**, not many weeks ahead.
 
-This helps estimate the uncertainty associated with future forecasts.
+A leak of future information in the customer counts has since been corrected in the data. **The saved XGBoost model and plots in `models/` and `outputs/` were made before this fix and have not been regenerated.**
 
+## Tests
 
-# 📊 Dashboard Features
+```bash
+pip install pytest
+python -m pytest
+```
 
-The Streamlit dashboard provides:
+A GitHub Actions workflow (`.github/workflows/ci.yml`) is set up to run the tests on Ubuntu and Windows. It has not run yet.
 
-- Revenue Forecast Graph
-- Historical vs Forecast Comparison
-- KPI Cards
-- Weekly Forecast Table
-- Forecast Download
-- Forecast Horizon Selection
-- Confidence Metrics
+## Project structure
 
+```text
+app.py, components.py, utils.py   dashboard
+.streamlit/config.toml            dashboard theme
+business_views.py, cash_flow.py   totals, what-if, drivers, cash
+forecast_engine.py                forecasts and ranges
+revenue_model.py                  Prophet, trend and season, hybrid
+backtest.py                       model comparison and selection
 
-# 📦 Technologies Used
+generate_data.py, aggregate.py    simulated data and weekly metrics
+feature_engineering.py            XGBoost features
+xgboost_tuning.py, train_xgboost.py, walk_forward_validation.py,
+prediction_interval.py            original XGBoost pipeline
+prophet_model.py, arima_model.py  comparison models
 
-- Python
-- Pandas
-- NumPy
-- XGBoost
-- Scikit-learn
-- Streamlit
-- Plotly
-- Joblib
+data/  models/  outputs/  tests/  .github/
+```
 
+Built with Python, pandas, NumPy, Prophet, XGBoost, scikit-learn, pmdarima, SHAP, Plotly and Streamlit.
 
-# 📈 Model Performance
+## Possible next steps
 
-Current XGBoost Performance
+These are ideas, not features: a direct Zoho Books API connection, automatic retraining, multi-company forecasting and cloud deployment.
 
-| Metric | Value |
-|----------|--------|
-| Training MAPE | ~2% |
-| Testing MAPE | ~10% |
-| Forecast Horizon | Up to 52 Weeks |
-| Validation | Walk-Forward (TimeSeriesSplit) |
-
-> Performance depends on the quality and quantity of historical business data available.
-
-# ✅ Current Features
-
-The project currently includes the following functionality:
-
-### Data Processing
-- Weekly business metric generation from Zoho Books transaction data
-- Data validation and preprocessing
-- Automated feature engineering pipeline
-- Business KPI aggregation
-
-### Machine Learning
-- XGBoost Regressor for revenue forecasting
-- Hyperparameter tuning using RandomizedSearchCV
-- Walk-Forward Validation using TimeSeriesSplit
-- Recursive multi-step forecasting (up to 52 weeks)
-- Conformal Prediction Intervals
-- Model evaluation using MAE, RMSE and MAPE
-
-### Feature Engineering
-- Revenue trend and momentum features
-- Customer behaviour features
-- Invoice trend features
-- Payment and collection features
-- Seasonality encoding using cyclical calendar features
-- 38 engineered features generated from weekly business metrics
-
-### Explainable AI
-- SHAP feature importance analysis
-- Global feature importance visualization
-- Model interpretability
-
-### Dashboard
-- Interactive Streamlit dashboard
-- Revenue forecast visualization
-- Historical vs Forecast comparison
-- KPI summary cards
-- Weekly forecast table
-- CSV export of forecast results
-- Forecast horizon selection (up to one year)
-
-### Business Intelligence
-- Revenue trend analysis
-- Customer trend analysis
-- Invoice trend analysis
-- Payment collection analysis
-- Confidence interval estimation
-
-
-# 🔄 Future Improvements
-
-- Direct Zoho Books API Integration
-- Automatic Model Retraining
-- Multi-company Forecasting
-- Cash Flow Forecasting
-- Automated Scheduling
-- Cloud deployment for organization-wide access
-- Revenue driver recommendations based on feature importance
-- Monthly, quarterly, and yearly forecasting options
-
-# 👨‍💻 Author
+## Author
 
 **Sharan Sathyan Nair**
 
-AI-powered Business Revenue Forecasting using Zoho Books and XGBoost.
+AI-powered business revenue forecasting, modelled on Zoho Books data.

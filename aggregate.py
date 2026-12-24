@@ -22,6 +22,14 @@ def load_data():
         parse_dates=["created_time"],
     )
 
+    if "inactive_date" not in customers_df.columns:
+        raise ValueError(
+            f"{CUSTOMERS_FILE} has no 'inactive_date' column. "
+            "Regenerate it with generate_data.py."
+        )
+
+    customers_df["inactive_date"] = pd.to_datetime(customers_df["inactive_date"])
+
     invoices_df = pd.read_csv(
         INVOICES_FILE,
         parse_dates=["date", "due_date"],
@@ -149,10 +157,14 @@ def aggregate_new_customers(customers_df):
 def aggregate_active_customers(customers_df, calendar):
     active_counts = []
 
+    # Churn happens at the start of a week, before invoicing, so a customer
+    # is already inactive in the week of their inactive_date.
+    inactive_date = customers_df["inactive_date"]
+
     for week in calendar["week"]:
         active = customers_df[
             (customers_df["created_time"] <= week)
-            & (customers_df["status"] == "active")
+            & (inactive_date.isna() | (inactive_date > week))
         ].shape[0]
 
         active_counts.append(active)

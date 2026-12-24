@@ -16,6 +16,7 @@ RANDOM_SEED = 42
 
 random.seed(RANDOM_SEED)
 np.random.seed(RANDOM_SEED)
+Faker.seed(RANDOM_SEED)
 
 START_DATE = pd.Timestamp("2022-01-03")
 SIMULATION_WEEKS = 208
@@ -188,6 +189,7 @@ def create_customer(join_date):
         "created_time": join_date,
         "status": "active",
         "payment_terms": random.choice([15, 30, 45, 60]),
+        "inactive_date": pd.NaT,
 
         # Internal simulation fields
         "profile": profile,
@@ -224,6 +226,7 @@ def churn_customers(current_date):
 
         if random.random() < customer["weekly_churn_probability"]:
             customer["status"] = "inactive"
+            customer["inactive_date"] = current_date
 
 
 # ==========================================================
@@ -416,6 +419,7 @@ def export_customers():
         "created_time",
         "status",
         "payment_terms",
+        "inactive_date",
     ]
 
     customers_df = customers_df[export_columns]

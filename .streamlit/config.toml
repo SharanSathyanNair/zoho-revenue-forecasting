@@ -1,0 +1,14 @@
+[theme]
+base = "dark"
+primaryColor = "#f2704f"
+backgroundColor = "#0c1422"
+secondaryBackgroundColor = "#152036"
+textColor = "#e9eef7"
+borderColor = "#26344f"
+headingFont = "Bahnschrift, 'DIN Alternate', 'Avenir Next', 'Segoe UI', sans-serif"
+metricValueFontSize = "1.75rem"
+metricValueFontWeight = 600
+baseRadius = "0.75rem"
+
+[theme.sidebar]
+backgroundColor = "#0f192b"

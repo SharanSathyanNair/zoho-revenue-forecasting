@@ -1,16 +1,37 @@
 import streamlit as st
-import pandas as pd
-import numpy as np
+
+from business_views import apply_scenario, explain_change, period_totals
 
 from components import (
+    apply_page_style,
+    cash_chart,
+    driver_chart,
     forecast_chart,
+    hero,
     metric_cards,
+    period_chart,
+    run_page_script,
+    scenario_chart,
+    show_table,
 )
 
+from forecast_engine import load_backtest
+
 from utils import (
-    load_history,
+    best_and_weakest,
+    drift_warning,
+    forecast_headline,
+    format_period,
+    format_range,
+    format_rupees,
+    format_short,
+    get_cash_flow,
     get_forecast,
-    calculate_growth,
+    growth_on_last_year,
+    load_history,
+    model_headline,
+    model_note,
+    typical_error,
 )
 
 # ==========================================================
@@ -19,13 +40,13 @@ from utils import (
 
 st.set_page_config(
     page_title="Zoho Revenue Forecasting",
-    page_icon="📈",
+    page_icon=":material/show_chart:",
     layout="wide",
 )
 
-st.title("📈 Zoho Revenue Forecasting Dashboard")
+apply_page_style()
 
-st.markdown("---")
+st.title("Zoho Revenue Forecasting")
 
 # ==========================================================
 # Sidebar
@@ -60,113 +81,396 @@ else:
     )
 
 # ==========================================================
-# Fixed Confidence
-# ==========================================================
-
-confidence = "95%"
-
-# ==========================================================
 # Load Data
 # ==========================================================
 
 history = load_history()
 
-forecast = get_forecast(
-    forecast_type=forecast_type,
-    value=forecast_value,
-)
+selection, ranges = load_backtest()
 
-current, future, growth = calculate_growth(
-    history,
-    forecast,
-)
+try:
+    forecast = get_forecast(
+        forecast_type=forecast_type,
+        value=forecast_value,
+    )
+except ValueError as e:
+    st.error(f"No forecast could be made. {e}")
+    st.stop()
+
+horizon = len(forecast)
+horizon_label = "1 week" if horizon == 1 else f"{horizon} weeks"
+
+has_untested_weeks = forecast["lower_bound"].isna().any()
 
 # ==========================================================
 # KPI Cards
 # ==========================================================
 
-metric_cards(
-    current=current,
-    forecast=future,
-    growth=growth,
-    confidence=confidence,
+warning = drift_warning(selection)
+
+if warning:
+    st.warning(warning)
+
+growth = growth_on_last_year(history, forecast)
+error = typical_error(ranges, horizon)
+
+forecast_total = forecast["weekly_revenue"].sum()
+
+hero(
+    f"Forecast for the next {horizon_label}",
+    forecast_total,
+    forecast_headline(forecast_total, growth, horizon_label),
 )
 
-st.markdown("---")
+latest = history.iloc[-1]
 
-# ==========================================================
-# Connect History to Forecast
-# ==========================================================
+cards = [
+    {
+        "label": f"Latest week, {latest['week']:%d %b}",
+        "value": format_short(latest["weekly_revenue"]),
+        "help": (
+            f"Week of {latest['week']:%d %b %Y}. "
+            f"Exactly {format_rupees(latest['weekly_revenue'])}."
+        ),
+    },
+]
 
-last_history = history.iloc[[-1]].copy()
+if horizon > 1:
 
-last_history["lower_bound"] = np.nan
-last_history["upper_bound"] = np.nan
+    for name, row in [
+        ("Peak", forecast.loc[forecast["weekly_revenue"].idxmax()]),
+        ("Lowest", forecast.loc[forecast["weekly_revenue"].idxmin()]),
+    ]:
 
-forecast_plot = pd.concat(
+        cards.append(
+            {
+                "key": f"{name.lower()}_card",
+                "label": f"{name} week, {row['week']:%d %b}",
+                "value": format_short(row["weekly_revenue"]),
+                "help": (
+                    f"Forecast for the week of {row['week']:%d %b %Y}. "
+                    f"Exactly {format_rupees(row['weekly_revenue'])}. "
+                    f"Range: {format_range(row)}."
+                ),
+            }
+        )
+
+cards.append(
+    {
+        "label": f"Typical error at {horizon_label}",
+        "value": "Not backtested" if error is None else f"{error:.1f}%",
+        "help": (
+            "How far off, on average, past forecasts were for a single "
+            "week this far ahead. It is not the error of the total."
+        ),
+    }
+)
+
+with st.container(key="summary_cards"):
+    metric_cards(cards)
+
+(
+    forecast_tab,
+    period_tab,
+    cash_tab,
+    scenario_tab,
+    change_tab,
+) = st.tabs(
     [
-        last_history,
-        forecast,
-    ],
-    ignore_index=True,
-)
-
-# ==========================================================
-# Forecast Graph
-# ==========================================================
-
-forecast_chart(
-    history,
-    forecast_plot,
-    forecast_plot["lower_bound"],
-    forecast_plot["upper_bound"],
-)
-
-# ==========================================================
-# Forecast Table
-# ==========================================================
-
-st.subheader("Forecast")
-
-table = forecast.copy()
-
-table = table[
-    [
-        "week",
-        "weekly_revenue",
+        "Forecast",
+        "Monthly and quarterly",
+        "Cash from invoices",
+        "What if?",
+        "Why did it change?",
     ]
-]
-
-table.columns = [
-    "Week",
-    "Predicted Revenue",
-]
-
-table["Week"] = (
-    table["Week"]
-    .dt.strftime("%d %b %Y")
-)
-
-table["Predicted Revenue"] = (
-    "₹"
-    + table["Predicted Revenue"]
-    .round(0)
-    .astype(int)
-    .map("{:,}".format)
-)
-
-st.dataframe(
-    table,
-    use_container_width=True,
 )
 
 # ==========================================================
-# Download
+# Forecast
 # ==========================================================
 
-st.download_button(
-    label="📥 Download Forecast CSV",
-    data=forecast.to_csv(index=False),
-    file_name="forecast.csv",
-    mime="text/csv",
-)
+with forecast_tab:
+
+    note, needs_caution = model_note(selection)
+
+    if needs_caution:
+        st.warning(model_headline(selection))
+    else:
+        st.markdown(model_headline(selection))
+
+    with st.expander("How this forecast was tested"):
+        st.markdown(note)
+
+    history_shown = st.radio(
+        "History shown",
+        [
+            "Last 12 months",
+            "All history",
+        ],
+        horizontal=True,
+    )
+
+    forecast_chart(
+        history if history_shown == "All history" else history.tail(52),
+        forecast,
+    )
+
+    st.caption(
+        "Drag any chart to rotate it (sideways on a phone), scroll to zoom, "
+        "and hover or tap for exact values."
+    )
+
+    if ranges is not None:
+
+        st.caption(
+            f"The shaded range is wide enough to have held about "
+            f"{ranges['level'].iloc[0]:.0%} of past forecast errors at each "
+            f"distance. It stops at {ranges['horizon'].max()} weeks, the "
+            "longest distance tested; later weeks are not backtested."
+        )
+
+    show_table(
+        {
+            "Week": forecast["week"].dt.strftime("%d %b %Y"),
+            "Predicted Revenue": forecast["weekly_revenue"].map(format_rupees),
+            "Range": forecast.apply(format_range, axis=1),
+        }
+    )
+
+    st.download_button(
+        label="Download Forecast CSV",
+        icon=":material/download:",
+        data=forecast.to_csv(index=False),
+        file_name="forecast.csv",
+        mime="text/csv",
+    )
+
+# ==========================================================
+# Monthly and Quarterly Totals
+# ==========================================================
+
+with period_tab:
+
+    period_type = st.radio(
+        "Totals by",
+        [
+            "Month",
+            "Quarter",
+        ],
+        horizontal=True,
+    )
+
+    periods = period_totals(history, forecast, freq=period_type[0])
+
+    # The forecast periods and the twelve before them.
+    first_forecast = int(periods["weeks_forecast"].gt(0).argmax())
+    periods = periods.iloc[max(0, first_forecast - 12):]
+    periods["period"] = periods["period"].map(format_period)
+
+    period_chart(periods, best_and_weakest(periods))
+
+    st.caption(
+        "Each week counts towards the month its Monday falls in. Quarters "
+        "are calendar quarters. A partial period is missing some of its "
+        "weeks, so do not compare it with a full one. Full months have four "
+        "or five weeks, which affects which is best or weakest."
+        + (
+            " Totals include forecast weeks that are not backtested."
+            if has_untested_weeks
+            else ""
+        )
+    )
+
+    show_table(
+        {
+            "Period": periods["period"],
+            "Actual": periods["actual"].map(format_rupees),
+            "Forecast": periods["forecast"].map(format_rupees),
+            "Total": periods["total"].map(format_rupees),
+            "Complete": periods["is_partial"].map(
+                {True: "Partial", False: "Full"}
+            ),
+        }
+    )
+
+# ==========================================================
+# Cash from Invoices
+# ==========================================================
+
+with cash_tab:
+
+    cash, unpaid, as_of = get_cash_flow(history)
+
+    weeks_with_cash = int(cash["expected_cash"].gt(0).sum())
+
+    metric_cards(
+        [
+            {
+                "label": f"Unpaid invoices on {as_of:%d %b %Y}",
+                "value": format_short(unpaid),
+                "help": f"Exactly {format_rupees(unpaid)}.",
+            },
+            {
+                "label": f"Expected in the next {len(cash)} weeks",
+                "value": format_short(cash["expected_cash"].sum()),
+                "help": f"Exactly {format_rupees(cash['expected_cash'].sum())}.",
+            },
+        ]
+    )
+
+    st.info(
+        "This is cash from invoices already issued. Future sales are "
+        f"excluded, so it fades out after about {weeks_with_cash} weeks. "
+        "That is not a prediction that cash will stop."
+    )
+
+    cash_chart(cash)
+
+    st.caption(
+        "Based on how quickly invoices of each age were paid in the past. "
+        "The unpaid balance that is not expected here is mostly on old "
+        "invoices, which have rarely been paid."
+    )
+
+    show_table(
+        {
+            "Week starting": cash["week"].dt.strftime("%d %b %Y"),
+            "Expected cash": cash["expected_cash"].map(format_rupees),
+            "Running total": cash["cumulative_cash"].map(format_rupees),
+        }
+    )
+
+# ==========================================================
+# What If?
+# ==========================================================
+
+with scenario_tab:
+
+    loss_column, price_column = st.columns(2)
+
+    customer_loss = loss_column.slider(
+        "Customers lost (%)",
+        min_value=0,
+        max_value=50,
+        value=0,
+    )
+
+    price_change = price_column.slider(
+        "Price change (%)",
+        min_value=-30,
+        max_value=30,
+        value=0,
+    )
+
+    st.caption(
+        "Assumes that average customers leave, that the change applies from "
+        "the first forecast week, and that price does not affect demand. "
+        "In practice, a price rise may also lose customers."
+        + (
+            " Weeks without a shaded range are not backtested."
+            if has_untested_weeks
+            else ""
+        )
+    )
+
+    scenario = apply_scenario(forecast, customer_loss, price_change)
+
+    scenario_total = scenario["scenario_revenue"].sum()
+
+    metric_cards(
+        [
+            {
+                "label": f"Forecast, next {horizon_label}",
+                "value": format_short(forecast_total),
+                "help": f"Exactly {format_rupees(forecast_total)}.",
+            },
+            {
+                "label": f"What-if, next {horizon_label}",
+                "value": format_short(scenario_total),
+                "help": f"Exactly {format_rupees(scenario_total)}.",
+            },
+            {
+                "label": "Difference",
+                "value": format_short(scenario_total - forecast_total),
+                "help": f"Exactly {format_rupees(scenario_total - forecast_total)}.",
+            },
+        ]
+    )
+
+    scenario_chart(scenario)
+
+# ==========================================================
+# Why Did It Change?
+# ==========================================================
+
+with change_tab:
+
+    compare_column, weeks_column = st.columns(2)
+
+    compare = compare_column.radio(
+        "Compare with",
+        [
+            "Previous period",
+            "Same weeks last year",
+        ],
+        horizontal=True,
+    )
+
+    change_weeks = weeks_column.select_slider(
+        "Weeks in each period",
+        options=[4, 8, 12, 26],
+    )
+
+    is_previous = compare == "Previous period"
+
+    drivers = explain_change(
+        history,
+        weeks=change_weeks,
+        compare="previous" if is_previous else "last_year",
+    )
+
+    change = drivers["impact"].sum()
+    latest_total = history["weekly_revenue"].tail(change_weeks).sum()
+    change_pct = change / (latest_total - change) * 100
+
+    biggest = drivers.loc[drivers["impact"].abs().idxmax()]
+
+    st.markdown(
+        f"Revenue in the latest {change_weeks} weeks was "
+        f"**{format_short(latest_total)}**, "
+        f"{'up' if change >= 0 else 'down'} "
+        f"**{format_short(abs(change))}** ({change_pct:+.1f}%) on the "
+        f"{'previous period' if is_previous else 'same weeks last year'}. "
+        f"The biggest driver was **{biggest['driver'].lower()}**."
+    )
+
+    driver_chart(drivers)
+
+    formats = [
+        "{:,.1f}".format,
+        "{:.2f}".format,
+        format_rupees,
+    ]
+
+    show_table(
+        {
+            "Driver": drivers["driver"],
+            "Before": [f(v) for f, v in zip(formats, drivers["before"])],
+            "After": [f(v) for f, v in zip(formats, drivers["after"])],
+            "Effect on revenue": drivers["impact"].map(format_rupees),
+        }
+    )
+
+    st.caption(
+        "Customers and invoices per customer are weekly averages. The "
+        "effects add up to the total change. They show where the change "
+        "came from, not what caused it."
+        + (
+            " Part of it may be the normal seasonal pattern; compare with "
+            "last year to check."
+            if is_previous
+            else ""
+        )
+    )
+
+run_page_script()
