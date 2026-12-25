@@ -1,14 +1,16 @@
 [theme]
 base = "dark"
-primaryColor = "#f2704f"
-backgroundColor = "#0c1422"
-secondaryBackgroundColor = "#152036"
-textColor = "#e9eef7"
-borderColor = "#26344f"
-headingFont = "Bahnschrift, 'DIN Alternate', 'Avenir Next', 'Segoe UI', sans-serif"
-metricValueFontSize = "1.75rem"
-metricValueFontWeight = 600
-baseRadius = "0.75rem"
+primaryColor = "#C3CAD6"
+backgroundColor = "#08090B"
+secondaryBackgroundColor = "#111317"
+textColor = "#F2F4F7"
+borderColor = "#6B7280"
+baseRadius = "2px"
+baseFontSize = 17
+font = "'Anek Latin', 'Segoe UI', sans-serif"
 
-[theme.sidebar]
-backgroundColor = "#0f192b"
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"

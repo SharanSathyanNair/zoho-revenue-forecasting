@@ -1,306 +1,154 @@
-import numpy as np
+import base64
+import json
+import math
+from html import escape
+from pathlib import Path
+
 import pandas as pd
-import plotly.graph_objects as go
 import streamlit as st
 
-from utils import format_rupees, format_short
+from utils import format_period, format_range, format_rupees, format_short
+
+FRONTEND = Path(__file__).parent / "frontend"
+
+LAKH, CRORE = 100_000, 10_000_000
+
+HINT = "Point, tap or use the arrow keys for exact values."
 
 # ==========================================================
-# Colours
+# Files Sent to the Browser
 # ==========================================================
 
-# One accent for the forecast, a quieter blue for actuals, and gold
-# only for highlights. The page colours are in .streamlit/config.toml.
-ACTUAL_COLOR = "#5f8fd0"
-FORECAST_COLOR = "#f2704f"
-SCENARIO_COLOR = "#1fa58f"
-HIGHLIGHT_COLOR = "#f0c35a"
-TEXT_COLOR = "#e9eef7"
-MUTED_COLOR = "#9fb0ca"
-GRID_COLOR = "#26344f"
+# Everything comes from the frontend folder, so the dashboard needs no
+# network. Colours and sizes are in frontend/theme.css.
 
-RUPEES_PER_LAKH = 100_000
 
-# ==========================================================
-# Page Style and Script
-# ==========================================================
+def read_text(name):
 
-# Only stable hooks are used: data-testid and st-key classes.
-PAGE_STYLE = """
-<style>
-.hero {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 1rem 3rem;
-    padding: 1.75rem 2rem;
-    border: 1px solid #26344f;
-    border-left: 4px solid #f2704f;
-    border-radius: 1rem;
-    background: linear-gradient(160deg, #1a2740, #111b2e 70%);
-    box-shadow: 0 1px 0 #34466a inset, 0 22px 40px -22px #000;
-}
-.hero-label { color: #9fb0ca; font-size: 0.95rem; }
-.hero-number {
-    font-family: Bahnschrift, "DIN Alternate", "Avenir Next", "Segoe UI",
-        sans-serif;
-    font-size: clamp(2.6rem, 6.5vw, 4.5rem);
-    font-weight: 600;
-    line-height: 1.1;
-    white-space: nowrap;
-    font-variant-numeric: tabular-nums;
-}
-.hero-text { flex: 1 1 18rem; font-size: 1.2rem; line-height: 1.5; }
-.simulated { color: #f0c35a; font-size: 0.95rem; margin-top: 0.5rem; }
+    return (FRONTEND / name).read_text(encoding="utf-8")
 
-[data-testid="stColumn"]:has([data-testid="stMetric"]) {
-    perspective: 700px;
-}
-[data-testid="stMetric"] {
-    background: linear-gradient(160deg, #1a2740, #111b2e);
-    border-color: #26344f;
-    box-shadow: 0 1px 0 #34466a inset, 0 14px 24px -14px #000;
-}
-.st-key-peak_card [data-testid="stMetric"] {
-    border-top: 3px solid #f0c35a;
-}
 
-/* Two cards per row on a phone. */
-@media (max-width: 640px) {
-    .st-key-summary_cards [data-testid="stColumn"] {
-        flex: 1 1 40%;
-        min-width: 40%;
+def page_style():
+    """
+    The style rules as one sheet, and the font as another.
+    """
+
+    font_name = "vendor/anek-latin/AnekLatin.ttf"
+    font = base64.b64encode((FRONTEND / font_name).read_bytes()).decode()
+
+    sheets = "\n".join(
+        read_text(name)
+        for name in [
+            "theme.css",
+            "streamlit.css",
+            "page.css",
+            "screen.css",
+            "charts.css",
+        ]
+    )
+
+    # The font is large, so it comes on its own and the rules need not wait.
+    font_face, rules = sheets.split("/* Rules */", 1)
+
+    return (
+        f"<style>{rules}</style>",
+        "<style>{}</style>".format(
+            font_face.replace(font_name, f"data:font/ttf;base64,{font}")
+        ),
+    )
+
+
+def library_script():
+    """
+    library.js with the text of the modules it loads.
+    """
+
+    sources = {
+        "charts": read_text("charts.js"),
+        "screen": read_text("screen.js"),
+        "loadThree": read_text("vendor/three/load-three.js"),
+        "threeCore": read_text("vendor/three/three.core.min.js"),
+        "threeModule": read_text("vendor/three/three.module.min.js"),
     }
-    .st-key-summary_cards [data-testid="stMetricLabel"] *,
-    .st-key-summary_cards [data-testid="stMetricValue"] * {
-        white-space: normal;
-        overflow: visible;
-    }
-}
 
-/* On a phone, swiping up or down over a chart scrolls the page. */
-[data-testid="stPlotlyChart"] .gl-container,
-[data-testid="stPlotlyChart"] .gl-container * {
-    touch-action: pan-y !important;
-}
+    return f"const SOURCES = {json.dumps(sources)};\n{read_text('library.js')}"
 
-@media (prefers-reduced-motion: no-preference) {
-    [data-testid="stMetric"] {
-        transition: transform 0.25s ease-out, box-shadow 0.25s ease-out;
-    }
-    [data-testid="stMetric"]:hover {
-        transform: rotateX(6deg) rotateY(-7deg) translateY(-3px);
-        box-shadow: 0 1px 0 #34466a inset, 14px 24px 32px -14px #000;
-    }
-}
-</style>
-"""
 
-# Reports a narrow screen so the charts can fit it, keeps the angle a
-# chart was turned to, lets a phone scroll past the charts and plays
-# the opening motion once per page load. The page is complete without
-# it: every effect starts from finished content and ends by restoring it.
-PAGE_SCRIPT = """
-export default function ({ setStateValue }) {
-    const narrow = matchMedia("(max-width: 640px)");
-    const report = () => setStateValue("narrow", narrow.matches);
+def mount_place(name, loading, failed):
 
-    if (window.revenueNarrow !== narrow.matches) report();
-    window.revenueNarrow = narrow.matches;
-    narrow.onchange = () => {
-        window.revenueNarrow = narrow.matches;
-        window.revenueViews = {};
-        report();
-    };
+    return (
+        f'<div class="mount" data-place="{name}">'
+        f'<p class="mount-note" data-failed="{failed}">{loading}</p></div>'
+    )
 
-    if (window.revenueIntroPlayed) return;
-    window.revenueIntroPlayed = true;
 
-    keepViews();
-    allowSwipes();
+PAGE_RULES, FONT_STYLE = page_style()
 
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+# The large libraries never change, so Streamlit sends this component once
+# and afterwards only a short reference to it. The two components below
+# carry nothing but their data.
+library_component = st.components.v2.component(
+    "revenue_library",
+    js=library_script(),
+)
 
-    const enter = (element, delay) => element.animate(
-        [
-            { opacity: 0, transform: "translateY(14px)" },
-            { opacity: 1, transform: "none" },
-        ],
-        { duration: 500, delay, easing: "ease-out", fill: "backwards" },
-    );
+screen_component = st.components.v2.component(
+    "revenue_screen",
+    html=mount_place(
+        "screen",
+        "Loading the picture of every week.",
+        "The picture of every week could not be drawn. "
+        "The exact amounts are in the tables below.",
+    ),
+    js=read_text("mount.js"),
+    isolate_styles=False,
+)
 
-    const countUp = (element) => {
-        const final = element.textContent;
-        const match = final.match(/[0-9.]+(?= )/);
-        if (!match) return;
-
-        const start = performance.now();
-        let done = false;
-
-        const step = (now) => {
-            if (done) return;
-            const time = Math.min(Math.max(now - start, 0) / 1100, 1);
-            const value = Number(match[0]) * (1 - (1 - time) ** 3);
-            element.textContent = final.replace(match[0], value.toFixed(1));
-            if (time < 1) requestAnimationFrame(step);
-        };
-
-        requestAnimationFrame(step);
-        setTimeout(() => { done = true; element.textContent = final; }, 1300);
-    };
-
-    // A narrow screen gets its own, shorter chart a moment after the
-    // first one, so wait for the chart that will stay.
-    const drawChart = (deadline = Date.now() + 15000) => {
-        const chart = document.querySelector(
-            ".st-key-forecast_chart .js-plotly-plot"
-        );
-        const height = narrow.matches ? 400 : 500;
-        const plot = chart?.querySelector(".svg-container");
-
-        if (plot && chart._fullLayout?.scene?._scene?.glplot
-            && chart._fullLayout.height === height) {
-            plot.animate(
-                [
-                    { clipPath: "inset(0 100% 0 0)" },
-                    { clipPath: "inset(0 0 0 0)" },
-                ],
-                { duration: 1600, easing: "ease-in-out" },
-            );
-        } else if (Date.now() < deadline) {
-            setTimeout(() => drawChart(deadline), 50);
-        }
-    };
-
-    // Streamlit adds the page piece by piece, so wait for each part.
-    const whenReady = (selector, action, deadline = Date.now() + 15000) => {
-        const elements = document.querySelectorAll(selector);
-        if (elements.length) elements.forEach(action);
-        else if (Date.now() < deadline) {
-            setTimeout(() => whenReady(selector, action, deadline), 50);
-        }
-    };
-
-    whenReady(".hero", (hero) => enter(hero, 0));
-    whenReady(".hero-number", countUp);
-    whenReady(
-        ".st-key-summary_cards [data-testid='stMetric']",
-        (card, i) => enter(card, 120 + i * 80),
-    );
-    drawChart();
-}
-
-// Streamlit rebuilds a chart when its numbers change, which would turn
-// it back to the starting angle. If Plotly's internals ever change,
-// the angle is simply not restored.
-function keepViews() {
-    window.revenueViews = {};
-    const watched = new WeakSet();
-
-    const watch = (chart) => {
-        const key = chart.closest("[class*='st-key-']")?.className
-            .match(/st-key-\\S+_chart/)?.[0];
-        const scene = chart._fullLayout?.scene?._scene;
-        if (!key || !scene?.glplot || !scene.setViewport) return;
-        watched.add(chart);
-
-        const view = window.revenueViews[key];
-        if (view) {
-            Object.assign(chart.layout.scene, structuredClone(view));
-            Object.assign(chart._fullLayout.scene, structuredClone(view));
-            scene.setViewport(structuredClone(view));
-        }
-
-        const save = (camera) => {
-            const { aspectratio } = chart._fullLayout.scene;
-            window.revenueViews[key] = JSON.parse(
-                JSON.stringify({ camera, aspectratio })
-            );
-        };
-
-        chart.on("plotly_relayout", () =>
-            save(chart._fullLayout.scene.camera)
-        );
-
-        // Plotly does not report turns made by touch. A swipe also turns
-        // a chart a long way, so stop before it is seen edge-on.
-        chart.addEventListener("touchend", () => setTimeout(() => {
-            const camera = scene.getCamera();
-            const { x, y } = camera.eye;
-            const turn = Math.atan2(x, -y);
-            const limit = Math.PI / 4;
-
-            if (Math.abs(turn) > limit) {
-                const kept = Math.sign(turn) * limit;
-                camera.eye.x = Math.hypot(x, y) * Math.sin(kept);
-                camera.eye.y = -Math.hypot(x, y) * Math.cos(kept);
-                scene.setViewport({
-                    camera,
-                    aspectratio: chart._fullLayout.scene.aspectratio,
-                });
-            }
-
-            save(camera);
-        }, 50));
-    };
-
-    const check = () => {
-        document.querySelectorAll(".js-plotly-plot").forEach((chart) => {
-            if (!watched.has(chart)) watch(chart);
-        });
-    };
-
-    new MutationObserver(check).observe(document.body, {
-        childList: true,
-        subtree: true,
-    });
-    check();
-}
-
-// Plotly claims every touch. Hide mostly vertical swipes from it, so
-// they scroll the page; sideways swipes still turn the chart.
-function allowSwipes() {
-    let start = null;
-    let vertical = null;
-
-    window.addEventListener("touchstart", (event) => {
-        const touch = event.touches[0];
-        const inChart = event.target.closest?.(".gl-container");
-        start = inChart && event.touches.length === 1
-            ? [touch.clientX, touch.clientY]
-            : null;
-        vertical = null;
-    }, { capture: true, passive: true });
-
-    window.addEventListener("touchmove", (event) => {
-        if (!start) return;
-        const touch = event.touches[0];
-        vertical ??= Math.abs(touch.clientY - start[1])
-            > Math.abs(touch.clientX - start[0]);
-        if (vertical) event.stopPropagation();
-    }, { capture: true, passive: true });
-}
-"""
-
-page_script = st.components.v2.component(
-    "page_script",
-    js=PAGE_SCRIPT,
+chart_component = st.components.v2.component(
+    "revenue_chart",
+    html=mount_place(
+        "chart",
+        "Loading the chart.",
+        "The chart could not be drawn. The other figures on this page "
+        "are not affected.",
+    ),
+    js=read_text("mount.js"),
+    isolate_styles=False,
 )
 
 
 def apply_page_style():
 
-    st.html(PAGE_STYLE)
+    st.html(FONT_STYLE)
 
 
-def run_page_script():
+def load_library():
+    """
+    Load the drawing code. Called last, so that the text and tables never
+    wait for it.
+    """
 
-    page_script(key="page_script", on_narrow_change=lambda: None)
+    with st.container(key="library"):
+        library_component(key="library_component")
 
 
-def is_narrow():
+# ==========================================================
+# Page Parts
+# ==========================================================
 
-    return bool(st.session_state.get("page_script", {}).get("narrow"))
+
+def title_line():
+
+    # The rules travel with the title, so nothing is ever shown without them.
+    st.html(
+        f"""
+        <div class="posh titleline">
+            <h1>Zoho Revenue Forecasting</h1>
+            <p class="notice">Simulated data. Not a real business.</p>
+            {PAGE_RULES}
+        </div>
+        """
+    )
 
 
 def hero(label, value, headline):
@@ -310,699 +158,353 @@ def hero(label, value, headline):
 
     st.html(
         f"""
-        <div class="hero">
+        <section class="posh headline" aria-label="{escape(label)}">
+            <p class="total" title="{format_rupees(value)}"
+            >{format_short(value)}</p>
             <div>
-                <div class="hero-label">{label}</div>
-                <div class="hero-number" title="{format_rupees(value)}"
-                >{format_short(value)}</div>
+                <p class="sentence">{escape(headline)}</p>
+                <p class="simulated">The data in this dashboard is simulated.
+                It does not describe a real business.</p>
             </div>
-            <div class="hero-text">
-                {headline}
-                <div class="simulated">
-                    The data in this dashboard is simulated.
-                    It does not describe a real business.
-                </div>
-            </div>
+        </section>
+        """
+    )
+
+
+def split(key):
+    """
+    Two columns, five parts to seven, which every section shares.
+    """
+
+    return st.container(key=f"split_{key}").columns([5, 7])
+
+
+def section_start(key, title):
+    """
+    A section's heading. Returns the wider column beside it.
+    """
+
+    heading, beside = split(f"{key}_start")
+    heading.header(title, anchor=False)
+
+    return beside.container(key=f"lead_{key}")
+
+
+def metric_row(metrics, key):
+    """
+    Show one row of figures, each a dictionary of st.metric arguments.
+    """
+
+    with st.container(key=key):
+
+        for column, metric in zip(st.columns(len(metrics)), metrics):
+            column.metric(**metric)
+
+
+def show_table(columns, label, wrap=False):
+    """
+    Show a table from a dictionary of column name to values. `label`
+    names the scrolling area for screen readers. `wrap` lets long names
+    in the first column break on a phone.
+    """
+
+    quiet = {"Not backtested", "Full", "₹0"}
+
+    head = "".join(f'<th scope="col">{escape(name)}</th>' for name in columns)
+
+    rows = "".join(
+        "<tr>{}</tr>".format(
+            "".join(
+                f'<th scope="row">{escape(text)}</th>'
+                if column == 0
+                else f'<td class="quiet">{escape(text)}</td>'
+                if text in quiet
+                else f"<td>{escape(text)}</td>"
+                for column, text in enumerate(row)
+            )
+        )
+        for row in zip(*columns.values())
+    )
+
+    st.html(
+        f"""
+        <div class="posh tablewrap" tabindex="0" role="region"
+            aria-label="{escape(label)}">
+            <table class="table{" wrap" if wrap else ""}">
+                <thead><tr>{head}</tr></thead>
+                <tbody>{rows}</tbody>
+            </table>
         </div>
         """
     )
 
 
 # ==========================================================
-# Cards and Tables
+# Data for the Charts
 # ==========================================================
 
-
-def metric_cards(cards):
-    """
-    Show one row of cards, each a dictionary of st.metric arguments.
-    A card's optional "key" names its container for styling.
-    """
-
-    for column, card in zip(st.columns(len(cards)), cards):
-
-        options = dict(card)
-
-        with column.container(key=options.pop("key", None)):
-            st.metric(border=True, **options)
+# The browser only draws. Every word and amount it shows is made here, and
+# the shapes are described at the top of frontend/charts.js.
 
 
-def show_table(columns):
-    """
-    Show a table from a dictionary of column name to values.
-    """
-
-    st.dataframe(
-        pd.DataFrame(columns),
-        hide_index=True,
+def nice_axis(low, high, unit, room=0.0):
+    """A round lower limit and at most five ticks, in `unit` rupees."""
+    spread = (high - low) or unit
+    low, high = (low - room * spread) / unit, (high + room * spread) / unit
+    low = max(low, 0)
+    step = next(
+        s * 10**p for p in range(-3, 9) for s in (1, 2, 2.5, 5)
+        if math.floor(high / (s * 10**p)) - math.floor(low / (s * 10**p)) <= 4
     )
-
-
-# ==========================================================
-# 3D Building Blocks
-# ==========================================================
-
-# Every chart uses the same space: x runs along the page, z is the
-# amount in lakh and y is depth, from 0 at the front to 1 at the back.
-
-
-def add_mesh(fig, points, faces, text, name, color, opacity=1.0, legend=True):
-
-    x, y, z = np.transpose(points)
-    i, j, k = np.transpose(faces)
-
-    fig.add_trace(
-        go.Mesh3d(
-            x=x,
-            y=y,
-            z=z,
-            i=i,
-            j=j,
-            k=k,
-            text=text,
-            hoverinfo="text",
-            name=name,
-            legendgroup=name,
-            showlegend=legend,
-            color=color,
-            opacity=opacity,
-            flatshading=True,
-            lighting=dict(ambient=0.75, diffuse=0.5, specular=0.05),
-        )
-    )
-
-
-def add_strip(fig, x, near, far, text, name, color, opacity, legend=False):
-    """
-    Fill between two edges, each a (depth, heights) pair.
-    """
-
-    x = np.asarray(x, dtype=float)
-    text = list(text)
-    edges = [(depth, np.asarray(z, dtype=float)) for depth, z in (near, far)]
-
-    # A single week still needs some width to be visible.
-    if len(x) == 1:
-        x = np.array([x[0] - 0.3, x[0] + 0.3])
-        text = text * 2
-        edges = [(depth, np.repeat(z, 2)) for depth, z in edges]
-
-    size = len(x)
-
-    points = [
-        (x[n], depth, z[n]) for depth, z in edges for n in range(size)
-    ]
-
-    faces = [
-        face
-        for n in range(size - 1)
-        for face in [
-            (n, n + 1, size + n),
-            (n + 1, size + n + 1, size + n),
-        ]
-    ]
-
-    add_mesh(fig, points, faces, text * 2, name, color, opacity, legend)
-
-
-def add_line(fig, x, revenue, text, name, color, dash="solid"):
-    """
-    Draw a line as a ribbon: a sharp front edge with some depth.
-    """
-
-    lakh = revenue / RUPEES_PER_LAKH
-
-    add_strip(fig, x, (0, lakh), (1, lakh), text, name, color, 0.55)
-
-    fig.add_trace(
-        go.Scatter3d(
-            x=x,
-            y=np.zeros(len(lakh)),
-            z=lakh,
-            mode="lines",
-            line=dict(width=6, color=color, dash=dash),
-            text=text,
-            hoverinfo="text",
-            name=name,
-            legendgroup=name,
-        )
-    )
-
-
-def add_bars(fig, x, amounts, text, name, color, bottoms=None):
-    """
-    Draw solid blocks that start at zero, or on top of `bottoms`.
-    """
-
-    if bottoms is None:
-        bottoms = np.zeros(len(amounts))
-
-    # The six sides of a block, two triangles each.
-    sides = np.array(
-        [
-            (0, 1, 2), (0, 2, 3), (4, 5, 6), (4, 6, 7),
-            (0, 1, 5), (0, 5, 4), (1, 2, 6), (1, 6, 5),
-            (2, 3, 7), (2, 7, 6), (3, 0, 4), (3, 4, 7),
-        ]
-    )
-
-    points, faces, labels = [], [], []
-
-    for center, amount, bottom, label in zip(x, amounts, bottoms, text):
-
-        if amount == 0:
-            continue
-
-        faces.extend(sides + len(points))
-        labels.extend([label] * 8)
-
-        for z in (bottom, bottom + amount):
-            points.extend(
-                (center + dx, y, z / RUPEES_PER_LAKH)
-                for dx, y in [(-0.36, 0), (0.36, 0), (0.36, 1), (-0.36, 1)]
-            )
-
-    if points:
-        add_mesh(fig, points, faces, labels, name, color)
-
-
-def point_label(
-    x,
-    revenue,
-    text,
-    color=TEXT_COLOR,
-    offset=-30,
-    align="center",
-):
-    """
-    A label for a point on the front of the chart, `offset` pixels
-    below it, or above it when negative.
-    """
-
-    return dict(
-        x=x,
-        y=0,
-        z=revenue / RUPEES_PER_LAKH,
-        text=text,
-        font=dict(color=color, size=13),
-        arrowcolor=color,
-        arrowwidth=1,
-        arrowhead=0,
-        ax=0,
-        ay=offset,
-        xanchor=align,
-        bgcolor="rgba(12,20,34,0.75)",
-    )
-
-
-def show_3d(fig, x, x_labels, heights, key, labels=(), all_x=False):
-    """
-    Show a figure with the scene and starting camera that every
-    chart shares. `heights` is the lowest and highest amount.
-    """
-
-    narrow = is_narrow()
-
-    x = list(x)
-    x_labels = list(x_labels)
-
-    # A few labels are enough; hover gives the rest.
-    count = len(x) if all_x else min(len(x), 3 if narrow else 6)
-    shown = np.unique(np.linspace(0, len(x) - 1, count).astype(int))
-
-    x_axis = [
-        {
-            **point_label(x[n], heights[0], x_labels[n], MUTED_COLOR),
-            "showarrow": False,
-            "yanchor": "top",
-            "yshift": -4,
-        }
-        for n in shown
-    ]
-
-    hidden = dict(
-        title="",
-        showbackground=False,
-        showspikes=False,
-        zeroline=False,
-        color=MUTED_COLOR,
-        gridcolor=GRID_COLOR,
-    )
-
-    fig.update_layout(
-        height=400 if narrow else 500,
-        margin=dict(l=0, r=0, t=0, b=0),
-        paper_bgcolor="rgba(0,0,0,0)",
-        font=dict(
-            family="Source Sans, sans-serif",
-            color=TEXT_COLOR,
-            size=14,
-        ),
-        hoverlabel=dict(
-            bgcolor="#152036",
-            bordercolor=MUTED_COLOR,
-            font=dict(color=TEXT_COLOR, size=14),
-        ),
-        legend=dict(
-            orientation="h",
-            x=0.5,
-            y=0 if narrow else 1,
-            xanchor="center",
-            yanchor="bottom" if narrow else "top",
-            bgcolor="rgba(0,0,0,0)",
-        ),
-        annotations=[
-            dict(
-                x=0,
-                y=1,
-                xref="paper",
-                yref="paper",
-                text="Amounts in ₹ lakh",
-                font=dict(color=MUTED_COLOR),
-                showarrow=False,
-            )
+    first, last = math.floor(low / step), math.floor(high / step)
+    return {
+        "min": first * step * unit,
+        "max": high * unit,
+        "ticks": [
+            {"value": n * step * unit, "label": f"{n * step:g}"}
+            for n in range(first, last + 1)
         ],
-        scene=dict(
-            xaxis=dict(
-                hidden,
-                showticklabels=False,
-                showgrid=False,
-                range=[min(x) - 0.6, max(x) + 0.6],
-            ),
-            yaxis=dict(hidden, visible=False, range=[0, 1]),
-            zaxis=dict(
-                hidden,
-                nticks=6,
-                tickfont=dict(size=13),
-                range=[amount / RUPEES_PER_LAKH for amount in heights],
-            ),
-            aspectmode="manual",
-            aspectratio=(
-                dict(x=1.35, y=0.2, z=1.05)
-                if narrow
-                else dict(x=3.1, y=0.35, z=1.3)
-            ),
-            camera=dict(
-                projection=dict(type="orthographic"),
-                eye=dict(x=-0.35, y=-2, z=0.45),
-            ),
-            annotations=[*x_axis, *labels],
-        ),
-    )
-
-    st.plotly_chart(
-        fig,
-        theme=None,
-        key=key,
-        # Dragging rotates, so one button to go back is enough.
-        config={
-            "displaylogo": False,
-            "modeBarButtons": [["resetCameraLastSave3d"]],
-        },
-    )
+    }
 
 
-def bar_heights(amounts):
-    """
-    Zero to the tallest bar, with room for a label at either end. Below
-    zero the axis names need room too.
-    """
-
-    low, high = min(0, amounts.min()), max(0, amounts.max())
-    room = (high - low) * 0.15 or RUPEES_PER_LAKH
-
-    return low - 2 * room if low < 0 else 0, high + room
-
-
-def line_heights(*series):
-    """
-    Lowest to highest amount, with room for labels.
-    """
-
-    amounts = pd.concat(series)
-    room = (amounts.max() - amounts.min()) * 0.15 or RUPEES_PER_LAKH
-
-    return amounts.min() - room, amounts.max() + room
+def week_ticks(weeks):
+    """Month starts, or the weeks themselves for a short chart."""
+    if len(weeks) <= 10:
+        days, cycle, label = list(weeks), 1, "%d %b"
+    else:
+        days = list(pd.date_range(weeks.min(), weeks.max(), freq="MS"))
+        cycle, label = 12, "%b"
+    return {
+        "tick_cycle": cycle,
+        "x_ticks": [
+            {"date": f"{d:%Y-%m-%d}", "label": f"{d:{label}}", "year_label": f"{d:%Y}",
+             "position": pd.Period(d, "M").ordinal if cycle == 12 else n}
+            for n, d in enumerate(days)
+        ],
+    }
 
 
-def week_position(weeks):
+def number(value):
+    return None if pd.isna(value) else float(value)
 
-    return (weeks - pd.Timestamp("2022-01-03")) / pd.Timedelta(weeks=1)
+
+def range_text(low, high):
+    if pd.isna(low):
+        return "Not backtested"
+    return f"Range {format_range({'lower_bound': low, 'upper_bound': high})}"
 
 
-def hover_text(weeks, amounts, name, lower=None, upper=None):
-
-    text = [
-        f"<b>{format_rupees(amount)}</b><br>{name}<br>Week of {week:%d %b %Y}"
-        for week, amount in zip(weeks, amounts)
+def forecast_data(history, forecast):
+    amounts = pd.concat([history["weekly_revenue"], forecast["weekly_revenue"],
+                         forecast["lower_bound"], forecast["upper_bound"]]).dropna()
+    y = nice_axis(amounts.min(), amounts.max(), LAKH, room=0.1)
+    items = [
+        {"key": f"{r.week:%Y-%m-%d}", "series": "actual", "value": number(r.weekly_revenue),
+         "lower": None, "upper": None, "value_label": f"Actual {format_rupees(r.weekly_revenue)}",
+         "name_label": f"Week of {r.week:%d %b %Y}", "detail_label": ""}
+        for r in history.itertuples()
+    ] + [
+        {"key": f"{r.week:%Y-%m-%d}", "series": "forecast", "value": number(r.weekly_revenue),
+         "lower": number(r.lower_bound), "upper": number(r.upper_bound),
+         "value_label": f"Forecast {format_rupees(r.weekly_revenue)}",
+         "name_label": f"Week of {r.week:%d %b %Y}",
+         "detail_label": range_text(r.lower_bound, r.upper_bound)}
+        for r in forecast.itertuples()
     ]
+    marks = []
+    if len(forecast) > 1:
+        revenue = forecast["weekly_revenue"]
+        for name, index, side in (("Peak", revenue.idxmax(), "above"),
+                                  ("Lowest", revenue.idxmin(), "below")):
+            row = forecast.loc[index]
+            marks.append({"key": f"{row['week']:%Y-%m-%d}", "side": side,
+                          "label": f"{name} {format_short(row['weekly_revenue'])}"})
+    starts = f"{y['min'] / LAKH:g}"
+    count = f"{len(forecast)} week{'s' if len(forecast) > 1 else ''}"
+    return {
+        "aria_label": f"Line chart of weekly revenue: {len(history)} actual weeks, "
+                      f"then a forecast of {count}.",
+        "hint_label": HINT,
+        "axis_label": "₹ lakh a week" + (
+            "" if y["min"] == 0 else f". The axis starts at {starts}, not zero."),
+        "start_key": f"{forecast['week'].iloc[0]:%Y-%m-%d}",
+        "y": y,
+        **week_ticks(pd.concat([history["week"], forecast["week"]])),
+        "labels": {"actual": "Actual", "forecast": "Forecast", "start": "Forecast starts",
+                   "range": "Range", "untested": "Not backtested"},
+        "marks": marks,
+        "items": items,
+    }
 
-    if lower is None:
-        return text
 
-    return [
-        f"{line}<br>Range: {format_rupees(low)} to {format_rupees(high)}"
-        for line, low, high in zip(text, lower, upper)
+def scenario_data(scenario, max_factor=1.3):
+    """`max_factor` is the largest what-if effect the sliders allow."""
+    top = scenario[["weekly_revenue", "upper_bound"]].max().max() * max_factor
+    return {
+        "aria_label": "Line chart comparing the original weekly forecast with the what-if.",
+        "hint_label": HINT,
+        "axis_label": "₹ lakh a week",
+        "y": nice_axis(0, top, LAKH),
+        **week_ticks(scenario["week"]),
+        "labels": {"original": "Original forecast", "whatif": "What-if",
+                   "range": "What-if range", "untested": "Not backtested"},
+        "items": [
+            {"key": f"{r.week:%Y-%m-%d}", "original": number(r.weekly_revenue),
+             "whatif": number(r.scenario_revenue), "lower": number(r.scenario_lower),
+             "upper": number(r.scenario_upper), "value_label": f"What-if {format_rupees(r.scenario_revenue)}",
+             "name_label": f"Week of {r.week:%d %b %Y}",
+             "detail_label": f"Original {format_rupees(r.weekly_revenue)}. "
+                             + range_text(r.scenario_lower, r.scenario_upper)}
+            for r in scenario.itertuples()
+        ],
+    }
+
+
+def period_data(periods, highlights, freq):
+    """`periods` as sliced in app.py, before format_period is applied."""
+    items = []
+    for r in periods.itertuples():
+        period = pd.Period(r.period, freq)
+        parts = []
+        if r.actual and r.forecast:
+            parts.append(f"Actual {format_rupees(r.actual)}, forecast {format_rupees(r.forecast)}.")
+        if r.is_partial:
+            parts.append("Partial: some of its weeks are missing.")
+        kind = "Total" if r.actual and r.forecast else (
+            "Actual" if r.actual else "Forecast")
+        items.append({
+            "key": r.period, "position": period.ordinal,
+            "tick_label": f"{period:%b}" if freq == "M" else f"Q{period.quarter}",
+            "year_label": str(period.year), "actual": number(r.actual),
+            "forecast": number(r.forecast), "is_partial": bool(r.is_partial),
+            "value_label": f"{kind} {format_rupees(r.total)}",
+            "name_label": format_period(r.period),
+            "detail_label": " ".join(parts),
+        })
+    marks = [] if highlights is None else [
+        {"key": periods.loc[index, "period"], "side": "above",
+         "label": f"{name} {format_short(periods.loc[index, 'total'])}"}
+        for name, index in zip(("Best", "Weakest"), highlights)
     ]
+    return {
+        "aria_label": f"Column chart of {'monthly' if freq == 'M' else 'quarterly'} revenue, "
+                      "actual then forecast.",
+        "hint_label": HINT, "axis_label": "₹ crore",
+        "unit": freq, "tick_cycle": 12 if freq == "M" else 4,
+        "y": nice_axis(0, periods["total"].max(), CRORE),
+        "labels": {"actual": "Actual", "forecast": "Forecast", "partial": "Partial"},
+        "marks": marks, "items": items,
+    }
+
+
+def cash_data(cash):
+    return {
+        "aria_label": "Column chart of cash expected each week from invoices already issued.",
+        "hint_label": HINT,
+        "axis_label": "₹ lakh a week, from invoices issued but not yet paid",
+        "y": nice_axis(0, cash["expected_cash"].max(), LAKH),
+        "items": [
+            {"key": f"{r.week:%Y-%m-%d}", "tick_label": f"{r.week:%d %b}",
+             "year_label": f"{r.week:%Y}", "value": number(r.expected_cash),
+             "amount_label": format_short(r.expected_cash),
+             "value_label": f"Expected cash {format_rupees(r.expected_cash)}",
+             "name_label": f"Week of {r.week:%d %b %Y}",
+             "detail_label": f"Running total {format_rupees(r.cumulative_cash)}"}
+            for r in cash.itertuples()
+        ],
+    }
+
+
+def driver_data(drivers):
+    formats = ["{:,.1f}".format, "{:.2f}".format, format_rupees]
+    sign = lambda text, value: f"+{text}" if value > 0 else text  # noqa: E731
+    return {
+        "aria_label": "Bar chart of what raised or lowered revenue.",
+        "hint_label": HINT, "axis_label": "Effect on revenue",
+        "x": {"max": float(drivers["impact"].abs().max())},
+        "items": [
+            {"key": r.driver, "impact": number(r.impact),
+             "impact_label": sign(format_short(r.impact), r.impact),
+             "before_label": f"Before {f(r.before)}", "after_label": f"After {f(r.after)}",
+             "value_label": sign(format_rupees(r.impact), r.impact), "name_label": r.driver,
+             "detail_label": f"Before {f(r.before)}, after {f(r.after)}"}
+            for f, r in zip(formats, drivers.itertuples())
+        ],
+    }
+
+def screen_data(history, forecast):
+    """
+    Every week for the 3D screen, described in frontend/screen.js.
+    """
+
+    def week(row):
+
+        return {
+            "week": f"{row.week:%Y-%m-%d}",
+            "value": number(row.weekly_revenue),
+            "week_label": f"week of {row.week:%d %b %Y}",
+            "value_label": format_rupees(row.weekly_revenue),
+        }
+
+    heights = nice_axis(0, history["weekly_revenue"].max(), LAKH)
+
+    return {
+        "actual": [week(row) for row in history.itertuples()],
+        "forecast": [
+            {
+                **week(row),
+                "lower": number(row.lower_bound),
+                "upper": number(row.upper_bound),
+                "range_label": format_range(row._asdict()),
+            }
+            for row in forecast.itertuples()
+        ],
+        "marks": [
+            {"value": tick["value"], "label": f"₹{tick['label']} lakh"}
+            for tick in heights["ticks"]
+            if tick["value"] > 0
+        ],
+    }
 
 
 # ==========================================================
-# Line Charts
+# Charts
 # ==========================================================
+
+
+def show_chart(kind, view):
+
+    chart_component(key=f"{kind}_chart", data={"kind": kind, "view": view})
+
+
+def revenue_screen(history, forecast):
+
+    screen_component(
+        key="revenue_screen",
+        data={"kind": "screen", "view": screen_data(history, forecast)},
+    )
 
 
 def forecast_chart(history, forecast):
 
-    fig = go.Figure()
-
-    tested = forecast[forecast["lower_bound"].notna()]
-    untested = forecast[forecast["lower_bound"].isna()]
-
-    if not tested.empty:
-
-        add_strip(
-            fig,
-            week_position(tested["week"]),
-            (0, tested["lower_bound"] / RUPEES_PER_LAKH),
-            (0, tested["upper_bound"] / RUPEES_PER_LAKH),
-            hover_text(
-                tested["week"],
-                tested["weekly_revenue"],
-                "Forecast",
-                tested["lower_bound"],
-                tested["upper_bound"],
-            ),
-            "Forecast range",
-            FORECAST_COLOR,
-            0.22,
-            legend=True,
-        )
-
-    # Each part starts at the last point of the one before it.
-    previous = history.head(0)
-
-    for part, name, color, dash in [
-        (history, "Actual", ACTUAL_COLOR, "solid"),
-        (tested, "Forecast", FORECAST_COLOR, "solid"),
-        (untested, "Forecast, not backtested", FORECAST_COLOR, "dot"),
-    ]:
-
-        if part.empty:
-            continue
-
-        joined = pd.concat([previous.tail(1), part], ignore_index=True)
-        text = hover_text(joined["week"], joined["weekly_revenue"], name)
-
-        if len(joined) > len(part):
-            text[0] = hover_text(
-                previous["week"].tail(1),
-                previous["weekly_revenue"].tail(1),
-                previous_name,
-            )[0]
-
-        add_line(
-            fig,
-            week_position(joined["week"]),
-            joined["weekly_revenue"],
-            text,
-            name,
-            color,
-            dash,
-        )
-
-        previous, previous_name = part, name
-
-    weeks = pd.concat([history["week"], forecast["week"]])
-
-    low, high = line_heights(
-        history["weekly_revenue"],
-        forecast["weekly_revenue"],
-        tested["lower_bound"],
-        tested["upper_bound"],
-    )
-
-    # The point where the forecast begins, its peak and its low.
-    start = week_position(forecast["week"].iloc[0])
-
-    fig.add_trace(
-        go.Scatter3d(
-            x=[start, start],
-            y=[0, 0],
-            z=[low / RUPEES_PER_LAKH, high / RUPEES_PER_LAKH],
-            mode="lines",
-            line=dict(width=3, color=MUTED_COLOR, dash="dash"),
-            hoverinfo="skip",
-            showlegend=False,
-        )
-    )
-
-    labels = [
-        {
-            **point_label(start, low, "Forecast starts", MUTED_COLOR),
-            "showarrow": False,
-            "xanchor": "right",
-            "yanchor": "bottom",
-        }
-    ]
-
-    if len(forecast) > 1:
-
-        first, last = weeks.iloc[0], weeks.iloc[-1]
-        revenue = forecast["weekly_revenue"]
-        peak = forecast.loc[revenue.idxmax()]
-        lowest = forecast.loc[revenue.idxmin()]
-
-        for row, name, color, offset in [
-            (peak, "Peak", HIGHLIGHT_COLOR, -30),
-            (lowest, "Lowest", TEXT_COLOR, 30),
-        ]:
-
-            near_edge = (row["week"] - first) / (last - first) > 0.93
-
-            labels.append(
-                point_label(
-                    week_position(row["week"]),
-                    row["weekly_revenue"],
-                    f"<b>{name}</b> {format_short(row['weekly_revenue'])}",
-                    color,
-                    offset,
-                    "right" if near_edge else "center",
-                )
-            )
-
-    show_3d(
-        fig,
-        week_position(weeks),
-        weeks.dt.strftime("%b %Y"),
-        (low, high),
-        "forecast_chart",
-        labels,
-    )
+    show_chart("forecast", forecast_data(history, forecast))
 
 
-def scenario_chart(scenario):
+def period_chart(periods, highlights, freq):
 
-    fig = go.Figure()
-
-    x = week_position(scenario["week"])
-    tested = scenario[scenario["scenario_lower"].notna()]
-
-    if not tested.empty:
-
-        add_strip(
-            fig,
-            week_position(tested["week"]),
-            (0, tested["scenario_lower"] / RUPEES_PER_LAKH),
-            (0, tested["scenario_upper"] / RUPEES_PER_LAKH),
-            hover_text(
-                tested["week"],
-                tested["scenario_revenue"],
-                "What-if",
-                tested["scenario_lower"],
-                tested["scenario_upper"],
-            ),
-            "What-if range",
-            SCENARIO_COLOR,
-            0.22,
-            legend=True,
-        )
-
-    for column, name, color in [
-        ("weekly_revenue", "Forecast", FORECAST_COLOR),
-        ("scenario_revenue", "What-if", SCENARIO_COLOR),
-    ]:
-
-        add_line(
-            fig,
-            x,
-            scenario[column],
-            hover_text(scenario["week"], scenario[column], name),
-            name,
-            color,
-        )
-
-    show_3d(
-        fig,
-        x,
-        scenario["week"].dt.strftime("%d %b %y"),
-        line_heights(
-            scenario["weekly_revenue"],
-            scenario["scenario_revenue"],
-            tested["scenario_lower"],
-            tested["scenario_upper"],
-        ),
-        "scenario_chart",
-    )
-
-
-# ==========================================================
-# Bar Charts
-# ==========================================================
-
-
-def period_chart(periods, highlights):
-    """
-    Totals by period. `highlights` holds the index of the best and
-    the weakest period, or is None.
-    """
-
-    fig = go.Figure()
-
-    x = pd.Series(range(len(periods)), index=periods.index)
-    bottoms = np.zeros(len(periods))
-
-    for column, name, color in [
-        ("actual", "Actual", ACTUAL_COLOR),
-        ("forecast", "Forecast", FORECAST_COLOR),
-    ]:
-
-        add_bars(
-            fig,
-            x,
-            periods[column],
-            [
-                f"<b>{format_rupees(amount)}</b><br>{name}<br>{period}"
-                for amount, period in zip(periods[column], periods["period"])
-            ],
-            name,
-            color,
-            bottoms,
-        )
-
-        bottoms = periods[column]
-
-    labels = []
-
-    if highlights:
-
-        best, weakest = highlights
-        totals = periods["total"]
-
-        # The weakest label sits above its neighbours, with a line down
-        # to its bar, and the best label sits higher still.
-        neighbours = totals.loc[weakest - 4: weakest + 4].max()
-
-        fig.add_trace(
-            go.Scatter3d(
-                x=[x[weakest]] * 2,
-                y=[0, 0],
-                z=[
-                    totals[weakest] / RUPEES_PER_LAKH,
-                    neighbours / RUPEES_PER_LAKH,
-                ],
-                mode="lines",
-                line=dict(width=3, color=TEXT_COLOR),
-                hoverinfo="skip",
-                showlegend=False,
-            )
-        )
-
-        labels = [
-            point_label(
-                x[best],
-                totals[best],
-                f"<b>Best</b> {format_short(totals[best])}",
-                HIGHLIGHT_COLOR,
-                -56,
-            ),
-            point_label(
-                x[weakest],
-                neighbours,
-                f"<b>Weakest</b> {format_short(totals[weakest])}",
-                TEXT_COLOR,
-                -28,
-            ),
-        ]
-
-    show_3d(
-        fig,
-        x,
-        periods["period"],
-        bar_heights(periods["total"]),
-        "period_chart",
-        labels,
-    )
+    show_chart("periods", period_data(periods, highlights, freq))
 
 
 def cash_chart(cash):
 
-    fig = go.Figure()
+    show_chart("cash", cash_data(cash))
 
-    x = range(len(cash))
 
-    add_bars(
-        fig,
-        x,
-        cash["expected_cash"],
-        hover_text(cash["week"], cash["expected_cash"], "Expected cash"),
-        "Expected cash",
-        ACTUAL_COLOR,
-    )
+def scenario_chart(scenario):
 
-    show_3d(
-        fig,
-        x,
-        cash["week"].dt.strftime("%d %b %y"),
-        bar_heights(cash["expected_cash"]),
-        "cash_chart",
-    )
+    show_chart("scenario", scenario_data(scenario))
 
 
 def driver_chart(drivers):
 
-    fig = go.Figure()
-
-    impact = drivers["impact"]
-    biggest = impact.abs().idxmax()
-
-    for index, driver in drivers.iterrows():
-
-        is_biggest = index == biggest
-
-        add_bars(
-            fig,
-            [index],
-            [driver["impact"]],
-            [f"<b>{format_rupees(driver['impact'])}</b><br>{driver['driver']}"],
-            driver["driver"],
-            HIGHLIGHT_COLOR if is_biggest else ACTUAL_COLOR,
-        )
-
-    show_3d(
-        fig.update_traces(showlegend=False),
-        drivers.index,
-        drivers["driver"].str.replace(" ", "<br>", n=1),
-        bar_heights(impact),
-        "driver_chart",
-        [
-            point_label(
-                index,
-                amount,
-                format_short(amount),
-                HIGHLIGHT_COLOR if index == biggest else TEXT_COLOR,
-                -30 if amount >= 0 else 30,
-            )
-            for index, amount in impact.items()
-        ],
-        all_x=True,
-    )
+    show_chart("drivers", driver_data(drivers))
