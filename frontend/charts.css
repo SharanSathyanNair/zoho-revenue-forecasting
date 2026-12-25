@@ -1,0 +1,158 @@
+/* Flat charts drawn by charts.js. Colours come from theme.css. */
+
+.rc {
+    --rc-wall: var(--wall);
+    --rc-panel: var(--panel);
+    --rc-raised: var(--raised);
+    --rc-well: var(--well);
+    --rc-outline: var(--outline);
+    --rc-ink: var(--ink);
+    --rc-quiet: var(--ink-2);
+    --rc-actual: var(--actual);
+    --rc-forecast: var(--forecast);
+    --rc-forecast-text: var(--forecast-text);
+    --rc-forecast-range: var(--range);
+    --rc-whatif: var(--whatif);
+    --rc-whatif-range: var(--whatif-range);
+    --rc-up: var(--positive);
+    --rc-down: var(--negative);
+
+    color: var(--rc-ink);
+    font-family: "Anek Latin", system-ui, sans-serif;
+    font-variant-numeric: tabular-nums;
+    min-width: 0;
+    container-type: inline-size;
+    position: relative;
+}
+
+/* One ruled line. charts.js reserves the height of the longest readout. */
+.rc-readout {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    align-content: flex-start;
+    gap: 0 24px;
+    box-sizing: border-box;
+    padding-top: 12px;
+    border-top: var(--rule-strong);
+    font-size: 20px;
+    line-height: 1.45;
+}
+
+.rc-read-name { font-weight: 500; }
+.rc-read-value { font-weight: 400; }
+.rc-read-detail { font-size: 17px; color: var(--rc-quiet); }
+.rc-readout span:empty { display: none; }
+.rc-sizer { position: absolute; inset: 0 0 auto; visibility: hidden; pointer-events: none; }
+
+.rc-axis-label {
+    margin: 12px 0 8px;
+    color: var(--rc-quiet);
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1.4;
+}
+
+.rc-stage {
+    position: relative;
+    outline: none;
+    cursor: crosshair;
+    touch-action: pan-y;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.rc[data-kind="drivers"] .rc-stage { cursor: default; }
+.rc-stage:focus-visible { outline: 2px solid var(--rc-ink); outline-offset: 3px; }
+.rc-stage svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.rc-none .rc-stage { display: none; }
+
+.rc-live {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+/* ---------------------------------------------- Text */
+
+.rc-tick, .rc-label { font-size: 14px; font-weight: 500; }
+.rc-tick { fill: var(--rc-quiet); }
+.rc-name-text { font-size: 17px; font-weight: 500; fill: var(--rc-ink); }
+.rc-amount { font-size: 17px; font-weight: 500; }
+
+/* A wall-coloured edge keeps a label readable where it meets a line. */
+.rc-label { stroke: var(--rc-wall); stroke-width: 4px; stroke-linejoin: round; paint-order: stroke; }
+.rc[data-kind="drivers"] .rc-label, .rc[data-kind="cash"] .rc-label { stroke: none; }
+
+.rc-label.rc-ink { fill: var(--rc-ink); }
+.rc-label.rc-quiet { fill: var(--rc-quiet); }
+.rc-label.rc-actual { fill: var(--rc-actual); }
+.rc-label.rc-forecast { fill: var(--rc-forecast-text); }
+.rc-label.rc-whatif { fill: var(--rc-whatif); }
+.rc-up-text { fill: var(--rc-up); }
+.rc-down-text { fill: var(--rc-down); }
+
+/* ---------------------------------------------- Rules */
+
+.rc-grid { stroke: var(--rc-well); stroke-width: 1; }
+.rc-base { stroke: var(--rc-quiet); stroke-width: 1.5; }
+.rc-start { stroke: var(--rc-outline); stroke-width: 1; }
+.rc-leader { stroke: var(--rc-quiet); stroke-width: 1; }
+.rc-guide { stroke: var(--rc-ink); stroke-width: 1; }
+.rc-foot { stroke: var(--rc-ink); stroke-width: 4; }
+/* One step below the gridlines, so they stay visible across the selection. */
+.rc-chosen { fill: var(--rc-raised); }
+.rc[data-kind="drivers"] .rc-chosen { fill: var(--rc-well); }
+
+/* ---------------------------------------------- Lines */
+
+.rc-line { fill: none; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.rc-line.rc-actual, .rc-span.rc-actual { stroke: var(--rc-actual); }
+.rc-line.rc-forecast, .rc-span.rc-forecast { stroke: var(--rc-forecast); }
+.rc-line.rc-whatif { stroke: var(--rc-whatif); }
+.rc-line.rc-dotted { stroke-dasharray: 1 6; }
+.rc-line.rc-original {
+    stroke: var(--rc-forecast);
+    stroke-width: 1.5;
+    stroke-dasharray: 6 5;
+    stroke-linecap: butt;
+}
+.rc-span { stroke-width: 3; }
+
+.rc-band.rc-forecast { fill: var(--rc-forecast-range); }
+.rc-band.rc-whatif { fill: var(--rc-whatif-range); }
+.rc-edge { fill: none; stroke-width: 1; }
+.rc-edge.rc-forecast { stroke: var(--rc-forecast); }
+.rc-edge.rc-whatif { stroke: var(--rc-whatif); }
+
+.rc-dot { stroke: var(--rc-wall); stroke-width: 2; }
+.rc-dot.rc-actual { fill: var(--rc-actual); }
+.rc-dot.rc-forecast { fill: var(--rc-forecast); }
+.rc-dot.rc-whatif { fill: var(--rc-whatif); }
+.rc-dot[data-key="chosen"] { stroke: var(--rc-ink); }
+
+/* ---------------------------------------------- Columns and Bars */
+
+.rc-column.rc-actual { fill: var(--rc-actual); }
+.rc-column.rc-forecast { fill: var(--rc-forecast); }
+.rc-column.rc-up { fill: var(--rc-up); }
+.rc-column.rc-down { fill: var(--rc-down); }
+.rc-hatch-line { fill: var(--rc-wall); }
+.rc-cash { fill: var(--rc-well); stroke: var(--rc-actual); stroke-width: 1.5; }
+
+/* ---------------------------------------------- Narrow */
+
+@container (max-width: 600px) {
+    .rc-readout { font-size: 18px; gap: 0 20px; }
+    .rc-read-detail { font-size: 16px; }
+}
+
+/* ---------------------------------------------- System High Contrast */
+
+@media (forced-colors: active) {
+    .rc { forced-color-adjust: none; background: var(--rc-wall); }
+}

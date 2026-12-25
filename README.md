@@ -6,9 +6,9 @@ A Streamlit dashboard that forecasts weekly business revenue, with a backtest th
 
 ## Dashboard
 
-![The Forecast tab: headline total, key weeks and an interactive 3D chart of past revenue and the forecast](docs/dashboard.png)
+![The dashboard: the forecast total above a 3D chart, with silver bars for past years and blue bars for the forecast](docs/dashboard.png)
 
-Every chart is interactive 3D: drag to rotate, scroll to zoom and hover for exact amounts.
+The 3D chart shows each past year as a row of bars, with the forecast in front. Drag to turn it, or choose **Face on** to compare the forecast with the year before. On every chart, point, tap or use the arrow keys for exact amounts. Without WebGL, a flat version is shown instead.
 
 The dashboard forecasts 1 to 52 weeks (or 1 to 12 months) ahead and lets you download the forecast as CSV. It has these views:
 
@@ -117,12 +117,13 @@ pip install pytest
 python -m pytest
 ```
 
-A GitHub Actions workflow (`.github/workflows/ci.yml`) is set up to run the tests on Ubuntu and Windows. It has not run yet.
+A GitHub Actions workflow (`.github/workflows/ci.yml`) runs the tests on Ubuntu and Windows.
 
 ## Project structure
 
 ```text
 app.py, components.py, utils.py   dashboard
+frontend/                         charts, styles, font and Three.js
 .streamlit/config.toml            dashboard theme
 business_views.py, cash_flow.py   totals, what-if, drivers, cash
 forecast_engine.py                forecasts and ranges
@@ -138,7 +139,7 @@ prophet_model.py, arima_model.py  comparison models
 data/  models/  outputs/  tests/  .github/
 ```
 
-Built with Python, pandas, NumPy, Prophet, XGBoost, scikit-learn, pmdarima, SHAP, Plotly and Streamlit.
+Built with Python, pandas, NumPy, Prophet, XGBoost, scikit-learn, pmdarima, SHAP, Streamlit and Three.js. Three.js (MIT) and the Anek Latin font (OFL) are included in `frontend/vendor/` with their licences.
 
 ## Possible next steps
 
@@ -148,4 +149,4 @@ These are ideas, not features: a direct Zoho Books API connection, automatic ret
 
 **Sharan Sathyan Nair**
 
-AI-powered business revenue forecasting, modelled on Zoho Books data.
+Business revenue forecasting, modelled on Zoho Books data.

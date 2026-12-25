@@ -81,6 +81,7 @@ def project_copy(root, tmp_path):
         shutil.copy(script, copy)
 
     shutil.copytree(root / "data", copy / "data")
+    shutil.copytree(root / "frontend", copy / "frontend")
     shutil.copy(root / "models/best_xgb_params.json", copy / "models")
 
     return copy

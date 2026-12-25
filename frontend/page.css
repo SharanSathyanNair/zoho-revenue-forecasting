@@ -1,0 +1,100 @@
+/* How app.py's parts sit on the page. Load after streamlit.css.
+   st-key-* classes come from the container keys in app.py and components.py. */
+
+/* Streamlit's own gaps, set to the approved spacing steps */
+.st-key-top { gap: 0; }
+[data-testid="stTabPanel"] > [data-testid="stVerticalBlock"] { gap: var(--s5); }
+[class*="st-key-split_"] > * > [data-testid="stHorizontalBlock"] { gap: var(--s4) var(--s5); }
+.st-key-rail [data-testid="stHorizontalBlock"] { gap: var(--s2) var(--s6); }
+.st-key-split_forecast_table [data-testid="stColumn"]:first-child > [data-testid="stVerticalBlock"] { gap: var(--s4); }
+.st-key-library { display: none; }
+[data-testid="stLayoutWrapper"]:has(> .st-key-library) { display: none; }
+
+/* Section heading and the text beside it */
+[class*="st-key-split_"][class*="_start"] h2 { padding: 0; text-wrap: balance; }
+[class*="st-key-lead_"] [data-testid="stMarkdown"] p { font-size: var(--t-lead); line-height: 1.45; max-width: 60ch; }
+[class*="st-key-lead_"] strong { font-weight: 600; }
+
+/* The end labels of a slider stay clear of a fin that stands at an end */
+[data-testid="stSliderTickBar"] { margin-top: -8px; }
+.st-key-split_scenario_controls [data-testid="stColumn"]:first-child > [data-testid="stVerticalBlock"] { gap: var(--s4); }
+
+/* Tabs: one silver bar that moves to the chosen tab */
+[data-testid="stTab"], [data-testid="stTab"][aria-selected="true"] { position: relative; border-bottom-color: transparent; }
+[data-testid="stTab"] > div.react-aria-SelectionIndicator {
+  display: block; bottom: -3px; left: 0; height: 3px; border-radius: 0; background: var(--actual);
+  transition: translate 220ms cubic-bezier(.2, .7, .1, 1), width 220ms cubic-bezier(.2, .7, .1, 1);
+}
+
+/* What-if totals: a sum, read across. Columns start equal and never get
+   narrower than their amount; sizes follow the space the sum really has. */
+[class*="st-key-scenario_sums"] { container: sums / inline-size; }
+[class*="st-key-scenario_sums"] [data-testid="stHorizontalBlock"] {
+  display: grid; grid-template-columns: repeat(3, minmax(max-content, 1fr)); align-items: end; gap: var(--s3) var(--s4);
+}
+[class*="st-key-scenario_sums"] [data-testid="stColumn"] { width: auto; min-width: 0; }
+[class*="st-key-scenario_sums"] [data-testid="stMetricLabel"] { width: 0; min-width: 100%; }   /* wraps, so it never widens a column */
+[class*="st-key-scenario_sums"] [data-testid="stMetricValue"] p { font-size: clamp(24px, 5.1cqi, 36px); font-weight: 300; line-height: 1.2; white-space: nowrap; }
+@container sums (max-width: 479px) {
+  [class*="st-key-scenario_sums"] [data-testid="stHorizontalBlock"] { grid-template-columns: repeat(2, minmax(max-content, 1fr)); gap: var(--s3); }
+  [class*="st-key-scenario_sums"] [data-testid="stColumn"]:nth-child(2) { order: -1; grid-column: 1 / -1; }
+  [class*="st-key-scenario_sums"] [data-testid="stMetricValue"] p { font-size: clamp(20px, 7.5cqi, 28px); }
+  [class*="st-key-scenario_sums"] [data-testid="stColumn"]:nth-child(2) [data-testid="stMetricValue"] p { font-size: 44px; }
+}
+[class*="st-key-scenario_sums"] [data-testid="stColumn"]:nth-child(2) p { color: var(--whatif); }
+.st-key-scenario_sums_up [data-testid="stColumn"]:nth-child(3) [data-testid="stMetricValue"] p { color: var(--positive); }
+.st-key-scenario_sums_down [data-testid="stColumn"]:nth-child(3) [data-testid="stMetricValue"] p { color: var(--negative); }
+@media (min-width: 821px) {
+  /* Streamlit sizes columns for its own gap, so a wider one would wrap them. */
+  [class*="st-key-split_"] > * > [data-testid="stHorizontalBlock"] { flex-wrap: nowrap; }
+  [class*="st-key-split_"] > * > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:first-child { flex: 5 1 0; min-width: 0; }
+  [class*="st-key-split_"] > * > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:last-child { flex: 7 1 0; min-width: 0; }
+  .st-key-split_scenario_controls [data-testid="stHorizontalBlock"] { align-items: end; }
+}
+
+/* First view: every part has its final height from the first paint, so nothing
+   moves while Streamlit adds the parts. Heights are measured; --hero-rest is the
+   headline without its large total. */
+:root { --title-h: 73.5px; --hero-rest: 108px; --stage-h: 460px; --rail-h: 154px; --facts-h: 97px; }
+[data-testid="stElementContainer"]:has(+ * > .st-key-top) { min-height: var(--title-h); }
+.headline { min-height: calc(var(--t-total) + var(--hero-rest)); }
+.st-key-top { min-height: calc(var(--t-total) + var(--hero-rest) + var(--stage-h)); }
+.st-key-top > :has(+ .st-key-revenue_screen) { min-height: calc(var(--t-total) + var(--hero-rest)); }
+.st-key-revenue_screen { min-height: var(--stage-h); }
+.st-key-rail { box-sizing: border-box; min-height: var(--rail-h); }
+.st-key-facts:has([data-testid="stColumn"]:nth-child(4)) { min-height: var(--facts-h); }
+@media (max-width: 1279px) { :root { --hero-rest: 157px; } }
+@media (max-width: 1023px) { :root { --hero-rest: 215px; --facts-h: 178px; } .headline { align-content: start; } }
+@media (max-width: 703px) { :root { --stage-h: 452px; } }
+@media (max-width: 640px) { :root { --title-h: 57.5px; --hero-rest: 188px; --rail-h: 236px; } }
+@media (max-width: 480px) {
+  :root { --title-h: 82.5px; --hero-rest: 217px; --facts-h: 184px; }
+  .titleline { flex-direction: column; align-items: flex-start; }
+}
+@media (max-width: 340px) { :root { --facts-h: 225px; } }
+
+/* Drawings: hold the space while they load */
+.mount:has(> .mount-note:not([hidden])) { min-height: 440px; }
+.mount[data-state="failed"]:has(> .mount-note) { min-height: 0; padding: var(--s4) 0; border-top: var(--rule-strong); border-bottom: var(--rule-strong); }
+.mount-note { margin: 0; color: var(--ink-2); }
+.mount-note[hidden] { display: none; }
+
+@media (min-width: 641px) {
+  .st-key-rail [data-testid="stHorizontalBlock"] { flex-wrap: nowrap; }
+  .st-key-rail [data-testid="stColumn"] { flex: 1 1 0; min-width: 0; }
+  .st-key-rail [data-testid="stColumn"]:first-child { flex: none; width: auto; min-width: 186px; }
+}
+@media (max-width: 820px) {
+  [class*="st-key-split_"] > * > [data-testid="stHorizontalBlock"] { flex-wrap: wrap; }
+  [class*="st-key-split_"] > * > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] { flex: 1 1 100%; min-width: 100%; }
+}
+@media (max-width: 640px) {
+  .table.wrap th { white-space: normal; vertical-align: bottom; }
+  [data-testid="stTabPanel"] > [data-testid="stVerticalBlock"] { gap: var(--s4); }
+}
+
+/* app.py sends heights for "top" and "rail", which hold the space before this file arrives. From here on,
+   the parts set their own height, and the scroll areas that Streamlit adds are undone. */
+[data-testid="stLayoutWrapper"]:has(> :is(.st-key-top, .st-key-rail)), .st-key-top, .st-key-rail {
+  height: auto !important; max-height: none !important; overflow: visible !important;
+}

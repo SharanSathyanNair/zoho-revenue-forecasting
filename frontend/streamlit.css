@@ -1,0 +1,135 @@
+/* Streamlit 1.69 native widgets in the look of theme.css.
+   Load after theme.css. Hooks: data-testid, ARIA roles and st-key-*
+   only. Keys expected from app.py: "rail" and "facts". */
+
+/* Page frame */
+[data-testid="stApp"], [data-testid="stApp"] :is(p, h1, h2, h3, label, button, input, table, li) { font-family: var(--font); }
+[data-testid="stApp"] { background: var(--wall); color: var(--ink); }
+[data-testid="stApp"] ::selection { background: var(--actual); color: var(--panel); }
+[data-testid="stMainBlockContainer"] {
+  max-width: calc(var(--content) + 2 * var(--margin)); padding: 0 var(--margin) var(--s7);
+}
+[data-testid="stHeader"], [data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"],
+[data-testid="stExpandSidebarButton"], [data-testid="stDecoration"], [data-testid="stHeaderActionElements"],
+[data-testid="stApp"] footer { display: none !important; }
+[data-testid="stApp"] :is(a, button, summary, [role="tab"], [tabindex="0"]):focus-visible {
+  outline: 2px solid var(--ink) !important; outline-offset: 3px; box-shadow: none !important;
+}
+
+/* Text */
+[data-testid="stHeading"] h2 { padding: 0 0 var(--s3); font-size: var(--t-heading); font-weight: 500; font-stretch: 112%; line-height: 1.2; letter-spacing: 0; }
+[data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p { color: var(--ink-2); font-size: 15px; line-height: 1.55; max-width: 62ch; opacity: 1; }
+[data-testid="stWidgetLabel"] p { font-size: var(--t-label); font-weight: 500; color: var(--ink-2); }
+
+/* Radio */
+[data-testid="stRadioGroup"] { gap: 0 var(--s4); flex-wrap: wrap; }
+[data-testid="stRadioOption"] { display: inline-flex; align-items: center; gap: 10px; min-height: var(--target); cursor: pointer; }
+[data-testid="stRadioOption"] p { font-size: var(--t-body); }
+[data-testid="stRadioOption"][data-selected] p { font-weight: 500; }
+[data-testid="stRadioOption"] > div { align-items: center; }
+[data-testid="stRadioOption"] > div > div:first-child {
+  width: 20px; height: 20px; margin: 0; border: 1.5px solid var(--outline); border-radius: 50%; background: var(--panel); box-shadow: none;
+}
+[data-testid="stRadioOption"] > div > div:first-child > div { display: none; }
+[data-testid="stRadioOption"]:hover > div > div:first-child { border-color: var(--actual); }
+[data-testid="stRadioOption"][data-selected] > div > div:first-child { border: 6px solid var(--actual); }
+[data-testid="stRadioOption"]:has(input:focus-visible) { outline: 2px solid var(--ink); outline-offset: 3px; }
+
+/* Slider and select_slider. role=group > track; its first child is the
+   filled track, the element with the range input is the thumb. */
+[data-testid="stSlider"] [role="group"] { padding-top: 18px; }   /* room for the value above the fin */
+[data-testid="stSlider"] [role="group"] > div > div:first-child {
+  height: 6px; border-radius: var(--radius); box-shadow: 0 0 0 1px var(--outline);
+}
+[data-testid="stSlider"] div:has(> div > input[type="range"]) {
+  width: 12px !important; height: 28px !important; border-radius: var(--radius) !important; background: var(--actual); box-shadow: none !important;
+}
+[data-testid="stSlider"] div:has(> div > input[type="range"]):hover { background: var(--actual-deep); }
+[data-testid="stSlider"] div:has(> div > input:focus-visible) { outline: 2px solid var(--ink) !important; outline-offset: 3px; }
+/* Streamlit switches touch scrolling off here. pan-y lets a thumb that lands on a slider still scroll the page. */
+[data-testid="stSlider"] [role="group"] > div, [data-testid="stSlider"] div:has(> div > input[type="range"]) { touch-action: pan-y !important; }
+/* A 44px touch area without a bigger thumb. */
+[data-testid="stSlider"] div:has(> div > input[type="range"])::after { content: ""; position: absolute; inset: -8px -16px; }
+[data-testid="stSliderThumbValue"] p { font-size: var(--t-lead) !important; font-weight: 500; line-height: 1; color: var(--ink) !important; font-variant-numeric: tabular-nums; }
+[data-testid="stSliderThumbValue"] { bottom: calc(100% + 6px); top: auto; }
+[data-testid="stSliderTickBar"] { opacity: 1 !important; }
+[data-testid="stSliderTickBar"] p { font-size: var(--t-label); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+[data-testid="stSlider"]:has(input:disabled) { opacity: .5; }
+
+/* Horizon rail */
+.st-key-rail { padding: var(--s4) 0 var(--s5); }
+
+/* Facts: st.metric as one ruled line */
+.st-key-facts [data-testid="stHorizontalBlock"] { gap: 0; border-top: var(--rule-strong); border-bottom: var(--rule-strong); }
+.st-key-facts [data-testid="stColumn"] { padding: var(--s3) var(--s4); border-left: 1px solid var(--outline); }
+.st-key-facts [data-testid="stColumn"]:first-child { padding-left: 0; border-left: 0; }
+.st-key-facts [data-testid="stColumn"]:last-child { padding-right: 0; }
+[data-testid="stMetricLabel"] p { font-size: var(--t-label); font-weight: 500; color: var(--ink-2); }
+[data-testid="stMetricLabel"] :is(div, p), [data-testid="stMetricValue"] :is(div, p) { white-space: normal; overflow: visible; }
+[data-testid="stMetricValue"], [data-testid="stMetricValue"] p { font-size: var(--t-figure); font-weight: 400; font-stretch: 112%; line-height: 1.3; font-variant-numeric: tabular-nums; }
+[data-testid="stTooltipHoverTarget"] svg { color: var(--ink-2); stroke: var(--ink-2); }
+[data-testid="stTooltipContent"], [data-testid="stTooltipContent"] p { background: var(--raised); color: var(--ink); font-size: 15px; }
+[data-testid="stTooltipContent"] { border: 1px solid var(--outline); border-radius: var(--radius); }
+
+/* Tabs: wrap instead of scroll, so all five always show */
+[data-testid="stTabs"] { margin-top: var(--s6); }
+[data-testid="stTabs"] [role="tablist"] {
+  display: flex; flex-wrap: wrap; gap: 0 var(--s5); overflow: visible; height: auto;
+  border-bottom: 1px solid var(--outline); box-shadow: none;
+}
+[data-testid="stTabs"] [role="tablist"]::before, [data-testid="stTabs"] [role="tablist"]::after { display: none; }
+[data-testid="stTab"] { height: auto; min-height: 52px; margin-bottom: -1px; padding: 0; border-bottom: 3px solid transparent; cursor: pointer; }
+[data-testid="stTab"] > div:not([data-testid]) { display: none; }          /* Streamlit's own moving bar */
+[data-testid="stTab"] p { font-size: var(--t-tab); font-weight: 500; color: var(--ink-2); }
+[data-testid="stTab"]:hover p, [data-testid="stTab"][aria-selected="true"] p { color: var(--ink); }
+[data-testid="stTab"][aria-selected="true"] { border-bottom-color: var(--actual); }
+[data-testid="stTabPanel"] { padding-top: var(--s6); }
+
+/* Alerts */
+[data-testid="stAlertContainer"] { padding: var(--s3); border-radius: var(--radius); background: var(--panel); border: 1px solid var(--outline); color: var(--ink); }
+[data-testid="stAlertContainer"] p { color: var(--ink); font-size: var(--t-body); }
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentWarning"]) { background: var(--warning-ground); border-color: var(--whatif); }
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentError"]) { border: 1px solid var(--negative); }
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentError"]) p { color: var(--negative); font-weight: 500; }
+
+/* Expander */
+[data-testid="stExpander"] details { border: 0; border-top: 1px solid var(--outline); border-bottom: 1px solid var(--outline); border-radius: 0; background: none; }
+[data-testid="stExpander"] summary { min-height: var(--target); padding: 0; background: none; }
+[data-testid="stExpander"] summary p { font-size: var(--t-body); font-weight: 500; }
+[data-testid="stExpander"] summary:hover, [data-testid="stExpander"] summary:hover p { background: none; color: var(--actual); }
+[data-testid="stExpanderDetails"] { padding: 0 0 var(--s3) var(--s4); }
+
+/* Download button */
+[data-testid="stDownloadButton"] button {
+  min-height: 48px; padding: 0 var(--s4); border: 0; border-radius: var(--radius); background: var(--actual); color: var(--panel); transition: background-color .15s;
+}
+[data-testid="stDownloadButton"] button p { font-size: var(--t-body); font-weight: 500; }
+[data-testid="stDownloadButton"] button:hover { background: var(--actual-deep); color: var(--panel); }
+[data-testid="stDownloadButton"] button:active { background: var(--ink); }
+[data-testid="stDownloadButton"] button:disabled { background: var(--well); color: var(--ink-2); }
+
+/* st.table. st.dataframe is a canvas: use the config theme for that one. */
+[data-testid="stTable"] { background: var(--panel); border-radius: var(--radius); }
+[data-testid="stTable"] table { width: 100%; border: 0; font-variant-numeric: tabular-nums; }
+[data-testid="stTable"] :is(th, td) { padding: 9px var(--s3); border: 0; text-align: right !important; }
+[data-testid="stTable"] :is(th, td) :is(div, p) { text-align: inherit !important; }
+[data-testid="stTable"] :is(th, td):first-child { text-align: left !important; }
+[data-testid="stTable"] :is(th, td) p { color: var(--ink); font-size: var(--t-body); font-weight: 400; }
+[data-testid="stTable"] thead th { border-bottom: 1px solid var(--outline); }
+[data-testid="stTable"] thead th p { font-size: var(--t-label); font-weight: 500; color: var(--ink-2); }
+[data-testid="stTable"] tbody tr + tr > * { border-top: var(--rule); }
+[data-testid="stTable"] tbody tr:hover > * { background: var(--well); }
+
+@media (max-width: 1023px) {
+  .st-key-facts [data-testid="stHorizontalBlock"] { flex-flow: row wrap; }
+  .st-key-facts [data-testid="stColumn"] { flex: 1 1 50%; min-width: 50%; width: 50%; padding: 12px var(--s2) 12px var(--s3); }
+  .st-key-facts [data-testid="stColumn"]:nth-child(odd) { padding-left: 0; border-left: 0; }
+  .st-key-facts [data-testid="stColumn"]:nth-child(n+3) { border-top: 1px solid var(--outline); }
+}
+@media (max-width: 640px) {
+  [data-testid="stTabs"] [role="tablist"] { gap: 0 var(--s4); }
+  [data-testid="stTab"] { min-height: 46px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-testid="stApp"] *, [data-testid="stApp"] *::before { transition: none !important; animation: none !important; }
+}
