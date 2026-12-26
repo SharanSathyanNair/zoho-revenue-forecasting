@@ -4,6 +4,12 @@ A Streamlit dashboard that forecasts weekly business revenue, with a backtest th
 
 **The data is simulated.** `generate_data.py` creates the customers, invoices and payments, with a structure modelled on Zoho Books. There is no Zoho connection, and no result here describes a real business.
 
+## Demo
+
+[![A short tour: the 3D chart opens, a week is picked, the view turns to face on and the forecast grows to 52 weeks](docs/demo.gif)](docs/demo.mp4)
+
+Select the preview for the [full one-minute video](docs/demo.mp4), which also shows the totals, cash, what-if and drivers views.
+
 ## Dashboard
 
 ![The dashboard: the forecast total above a 3D chart, with silver bars for past years and blue bars for the forecast](docs/dashboard.png)
